@@ -1,0 +1,13 @@
+PROGRAMFILES/
+zeugs/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+build/
+dist/
+*.egg-info/
+
+# IDE
+.idea/
