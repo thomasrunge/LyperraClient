@@ -28,11 +28,13 @@ after reading that documentation. All other dependencies are available via `pip`
 
 #### Installation notes on Windows
 
-Manually compiling `pjsua2` with TLS and SRTP support on Windows can be tedious. To simplify this, a GitHub Actions
-workflow (`.github/workflows/build-pjsua2-windows.yml`) is available in this repository to automatically build
-pre-compiled `pjsua2` wheels (`.whl`) for Windows (x64) with TLS & SRTP enabled.
+##### Option A: Standalone Package (Recommended)
+You can download the pre-packaged standalone release (`LyperraClient-v<version>-Windows-x64.zip`) from **GitHub Releases** or **Actions Artifacts**.
+* Extract the ZIP archive anywhere on your system.
+* Run `LyperraClient.exe` (includes Qt, PJSIP with TLS/SRTP, and `hidapi.dll` v0.15 for headset support – no Python installation required).
 
-You can download the built wheel from GitHub Actions Artifacts or Releases and install it directly via pip:
+##### Option B: Running from Source
+If you want to run from source, you can install the pre-compiled `pjsua2` wheel built via GitHub Actions (`.github/workflows/build-pjsua2-windows.yml`):
 
 ```powershell
 pip install path\to\pjsua2-2.17-cp312-cp312-win_amd64.whl
@@ -41,8 +43,7 @@ pip install -r requirements.txt
 
 *(Note: Generic PyPI packages like `pjsua2-python` usually lack TLS/SRTP support and will not work properly with Starface.)*
 
-You need a `hidapi.dll` to use one of the supported headsets.
-Fetch it from [GitHub:libusb/hidapi](https://github.com/libusb/hidapi) and place it in the LyperraClient directory.
+To use supported headsets (e.g. Jabra), fetch `hidapi.dll` (v0.15+) from [GitHub:libusb/hidapi](https://github.com/libusb/hidapi/releases) and place it in the LyperraClient directory.
 
 
 #### Installation notes on Linux
@@ -107,7 +108,7 @@ Of course you also need the file with the chat history data. On Windows it is lo
 > [!NOTE]
 > I will not provide the key or any information how to obtain it.
 
-(Descriptions on how to import data from an MacOS installation is highly welcome!)
+(Descriptions on how to import data from a MacOS installation is highly welcome!)
 
 #### Supporting Headsets
 

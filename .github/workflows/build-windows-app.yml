@@ -1,0 +1,153 @@
+name: Build LyperraClient Windows App
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-exe:
+    name: Build Standalone Windows EXE
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+
+      - name: Install Python build tools
+        run: |
+          python -m pip install --upgrade pip setuptools wheel build pyinstaller pillow
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      # 1. PJSIP & pjsua2 bauen und in CI-Python installieren
+      - name: Checkout pjproject (PJSIP 2.17)
+        run: |
+          git clone --depth 1 --branch 2.17 https://github.com/pjsip/pjproject.git C:\pjsip
+
+      - name: Configure config_site.h for Schannel TLS & SRTP
+        working-directory: C:\pjsip
+        run: |
+          $configSite = @"
+          #define PJ_HAS_SSL_SOCK 1
+          #define PJ_SSL_SOCK_IMP PJ_SSL_SOCK_IMP_SCHANNEL
+          #define PJMEDIA_HAS_SRTP 1
+          "@
+          Set-Content -Path "pjlib\include\pj\config_site.h" -Value $configSite
+
+      - name: Build PJSIP (C/C++ libraries)
+        working-directory: C:\pjsip
+        run: |
+          msbuild.exe pjproject-vs14.sln /t:pjsua2_lib,libpjproject /p:Configuration="Release" /p:Platform="x64" /p:TreatWarningsAsErrors=false /m
+
+      - name: Generate SWIG bindings and install pjsua2
+        working-directory: C:\pjsip\pjsip-apps\src\swig
+        run: |
+          swig.exe -I"C:/pjsip/pjlib/include" -I"C:/pjsip/pjlib-util/include" -I"C:/pjsip/pjnath/include" -I"C:/pjsip/pjmedia/include" -I"C:/pjsip/pjsip/include" -c++ -python -threads -outdir python -o python/pjsua2_wrap.cpp pjsua2.i
+
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path "python\pjsua2_wrap.cpp")) {
+            Write-Error "SWIG generation failed!"
+            exit 1
+          }
+
+          $setupPyContent = @"
+          from pathlib import Path
+          from setuptools import setup, Extension
+          pjsip_root = Path(r"C:\pjsip").resolve()
+          include_dirs = [
+              str(pjsip_root / "pjlib" / "include"),
+              str(pjsip_root / "pjlib-util" / "include"),
+              str(pjsip_root / "pjnath" / "include"),
+              str(pjsip_root / "pjmedia" / "include"),
+              str(pjsip_root / "pjsip" / "include"),
+          ]
+          lib_dir = pjsip_root / "lib"
+          pjsua2_ext = Extension(
+              name="_pjsua2",
+              sources=["pjsua2_wrap.cpp"],
+              include_dirs=include_dirs,
+              extra_objects=[str(p) for p in lib_dir.glob("*.lib")],
+              libraries=["ws2_32", "ole32", "dsound", "winmm", "secur32", "crypt32", "netapi32", "userenv", "advapi32", "iphlpapi"],
+              extra_compile_args=["/EHsc", "/bigobj", "/DNOMINMAX"],
+          )
+          setup(name="pjsua2", version="2.17", py_modules=["pjsua2"], ext_modules=[pjsua2_ext])
+          "@
+          Set-Content -Path "python\setup.py" -Value $setupPyContent
+          cd python
+          python setup.py bdist_wheel
+          pip install (Get-Item dist\*.whl).FullName
+
+      # 2. LyperraClient Abhängigkeiten & hidapi v0.15.0 holen
+      - name: Install LyperraClient dependencies
+        run: |
+          pip install -r requirements.txt
+
+      - name: Download hidapi.dll v0.15.0 (x64)
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/libusb/hidapi/releases/download/hidapi-0.15.0/hidapi-win.zip" -OutFile "hidapi-win.zip"
+          Expand-Archive -Path "hidapi-win.zip" -DestinationPath "hidapi-temp"
+          Copy-Item "hidapi-temp\x64\hidapi.dll" -Destination "src\hidapi.dll"
+          Copy-Item "hidapi-temp\x64\hidapi.dll" -Destination "hidapi.dll"
+
+      # 3. Application Icon (.ico) und Version vorbereiten
+      - name: Prepare Application Icon and Version
+        run: |
+          python -c "from PIL import Image; img = Image.open('ui/lyperra.png'); img.save('ui/lyperra.ico', format='ICO', sizes=[(16,16), (32,32), (48,48), (64,64), (128,128), (256,256)])"
+          
+          $match = (Select-String -Path "src\lyperraclient.py" -Pattern 'VERSION\s*=\s*["'']([^"'']+)["'']')
+          if ($match) {
+            $appVersion = $match.Matches.Groups[1].Value
+          } else {
+            $appVersion = "0.1"
+          }
+          echo "APP_VERSION=$appVersion" >> $env:GITHUB_ENV
+          Write-Host "Detected LyperraClient Version: $appVersion"
+
+      # 4. Mit PyInstaller zur Standalone EXE bündeln
+      - name: Build EXE with PyInstaller
+        run: |
+          pyinstaller `
+            --noconfirm `
+            --onedir `
+            --windowed `
+            --name "LyperraClient" `
+            --icon "ui\lyperra.ico" `
+            --paths "src" `
+            --add-binary "hidapi.dll;." `
+            --collect-all "slixmpp" `
+            --collect-all "pycares" `
+            --collect-all "dns" `
+            --collect-all "pydantic" `
+            src\lyperraclient.py
+
+      # 5. Als versioniertes ZIP-Archiv packen
+      - name: Create ZIP Package
+        run: |
+          $zipName = "LyperraClient-v$env:APP_VERSION-Windows-x64.zip"
+          Compress-Archive -Path "dist\LyperraClient\*" -DestinationPath $zipName
+          echo "ZIP_FILE_NAME=$zipName" >> $env:GITHUB_ENV
+          Write-Host "Created archive: $zipName"
+
+      # 6. Artefakt hochladen
+      - name: Upload Application Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LyperraClient-v${{ env.APP_VERSION }}-Windows-x64
+          path: ${{ env.ZIP_FILE_NAME }}
+
+      # 7. Release Asset bei Git-Tags anhängen
+      - name: Attach Package to Release (on Tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.ZIP_FILE_NAME }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
