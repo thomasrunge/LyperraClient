@@ -128,20 +128,21 @@ jobs:
             --collect-all "pydantic" `
             src\lyperraclient.py
 
-      # 5. Als versioniertes ZIP-Archiv packen
-      - name: Create ZIP Package
+      # 5. Als versioniertes ZIP-Archiv für GitHub Releases packen
+      - name: Create ZIP Package for Release
+        if: startsWith(github.ref, 'refs/tags/')
         run: |
           $zipName = "LyperraClient-v$env:APP_VERSION-Windows-x64.zip"
-          Compress-Archive -Path "dist\LyperraClient\*" -DestinationPath $zipName
+          Compress-Archive -Path "dist\LyperraClient" -DestinationPath $zipName
           echo "ZIP_FILE_NAME=$zipName" >> $env:GITHUB_ENV
-          Write-Host "Created archive: $zipName"
+          Write-Host "Created release archive: $zipName"
 
-      # 6. Artefakt hochladen
+      # 6. Artefakt hochladen (GitHub Actions verpackt den Ordner automatisch direkt als sauberes ZIP)
       - name: Upload Application Artifact
         uses: actions/upload-artifact@v4
         with:
           name: LyperraClient-v${{ env.APP_VERSION }}-Windows-x64
-          path: ${{ env.ZIP_FILE_NAME }}
+          path: dist/LyperraClient
 
       # 7. Release Asset bei Git-Tags anhängen
       - name: Attach Package to Release (on Tag)
