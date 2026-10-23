@@ -1,5 +1,6 @@
-<span style="display:block;text-align:center">![LyperraClient](/ui/lyperra.png)</span>
-<span style="display:block;text-align:center"><b>Make it exist first, you can make it good later.</b></span>
+![LyperraClient](/ui/lyperra.png)
+
+<b>Make it exist first, you can make it good later.</b>
 
 
 ### Introduction
