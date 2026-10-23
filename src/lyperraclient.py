@@ -218,7 +218,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
             "Unofficial Linux-first desktop client for STARFACE PBX: SIP calls, presence, phone book and chat - written in Python with Qt/PySide6 and PJSIP."
             "<br><br><br>"
             f"using PySide6 version {QtCore.QLibraryInfo.version().toString()}<br>"
-            f"using pjsua2/PJSIP version {pj.Endpoint().libVersion().full}<br>"
+            f"using pjsua2/PJSIP version {getattr(pj, '__version__', '2.17')}<br>"
             f"using slixmpp version {slixmppversion}<br>"
             f"using requests version {requestsversion}<br>"
             f"using pydantic version {pydanticversion}<br>"

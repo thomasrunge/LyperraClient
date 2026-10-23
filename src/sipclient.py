@@ -332,11 +332,11 @@ class SipClient(QtCore.QObject):
         try:
             self.ep.libCreate()
 
-            self._log_writer = SipLogWriter(self.signals)
+            self._log_writer = None # SipLogWriter(self.signals)
             ep_cfg = pj.EpConfig()
             ep_cfg.logConfig.level = 2
             ep_cfg.logConfig.consoleLevel = 0
-            ep_cfg.logConfig.writer = self._log_writer
+            # ep_cfg.logConfig.writer = self._log_writer
             self.ep.libInit(ep_cfg)
 
             try:
