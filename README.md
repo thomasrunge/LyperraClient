@@ -32,7 +32,7 @@ Manually compiling `pjsua2` with TLS and SRTP support on Windows can be tedious.
 You can download the built wheel from GitHub Actions Artifacts or Releases and install it directly via pip:
 
 ```powershell
-pip install path\to\pjsua2-2.14.1-cp312-cp312-win_amd64.whl
+pip install path\to\pjsua2-2.17-cp312-cp312-win_amd64.whl
 pip install -r requirements.txt
 ```
 
