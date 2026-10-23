@@ -28,7 +28,9 @@ after reading that documentation. All other dependencies are available via `pip`
 
 #### Installation notes on Windows
 
-Manually compiling `pjsua2` with TLS and SRTP support on Windows can be tedious. To simplify this, a GitHub Actions workflow (`.github/workflows/build-pjsua2-windows.yml`) is available in this repository to automatically build pre-compiled `pjsua2` wheels (`.whl`) for Windows (x64) with TLS & SRTP enabled.
+Manually compiling `pjsua2` with TLS and SRTP support on Windows can be tedious. To simplify this, a GitHub Actions
+workflow (`.github/workflows/build-pjsua2-windows.yml`) is available in this repository to automatically build
+pre-compiled `pjsua2` wheels (`.whl`) for Windows (x64) with TLS & SRTP enabled.
 
 You can download the built wheel from GitHub Actions Artifacts or Releases and install it directly via pip:
 
@@ -38,6 +40,9 @@ pip install -r requirements.txt
 ```
 
 *(Note: Generic PyPI packages like `pjsua2-python` usually lack TLS/SRTP support and will not work properly with Starface.)*
+
+You need a `hidapi.dll` to use one of the supported headsets.
+Fetch it from [GitHub:libusb/hidapi](https://github.com/libusb/hidapi) and place it in the LyperraClient directory.
 
 
 #### Installation notes on Linux
