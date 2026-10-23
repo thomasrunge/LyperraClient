@@ -65,13 +65,66 @@ jobs:
           msbuild.exe pjproject-vs14.sln /t:pjsua2_lib,libpjproject /p:Configuration="Release" /p:Platform="${{ matrix.platform }}" /p:TreatWarningsAsErrors=false /m
 
       - name: Generate SWIG bindings and build Python Wheel
-        working-directory: C:\pjsip\pjsip-apps\src\swig\python
+        working-directory: C:\pjsip\pjsip-apps\src\swig
         run: |
-          # Generate SWIG wrapper files
-          cd ..
-          swig -I../../pjlib/include -I../../pjlib-util/include -I../../pjnath/include -I../../pjmedia/include -I../../pjsip/include -c++ -python -o python/pjsua2_wrap.cpp pjsua2.i
+          $version = "${{ inputs.pjproject_version }}"
+          if ([string]::IsNullOrEmpty($version)) {
+            $version = "2.17"
+          }
+
+          # 1. Run SWIG with properly quoted include paths
+          swig.exe "-I../../pjlib/include" "-I../../pjlib-util/include" "-I../../pjnath/include" "-I../../pjmedia/include" "-I../../pjsip/include" -c++ -python -outdir python -o python/pjsua2_wrap.cpp pjsua2.i
+
+          # 2. Write MSVC-compatible setup.py for setuptools
+          $setupPyContent = @"
+          import os
+          import sys
+          from pathlib import Path
+          from setuptools import setup, Extension
+
+          pjsip_root = Path(r"C:\pjsip").resolve()
+          include_dirs = [
+              str(pjsip_root / "pjlib" / "include"),
+              str(pjsip_root / "pjlib-util" / "include"),
+              str(pjsip_root / "pjnath" / "include"),
+              str(pjsip_root / "pjmedia" / "include"),
+              str(pjsip_root / "pjsip" / "include"),
+          ]
+
+          lib_dir = pjsip_root / "lib"
+          extra_objects = [str(p) for p in lib_dir.glob("*.lib")]
+
+          pjsua2_ext = Extension(
+              name="_pjsua2",
+              sources=["pjsua2_wrap.cpp"],
+              include_dirs=include_dirs,
+              extra_objects=extra_objects,
+              libraries=[
+                  "ws2_32",
+                  "ole32",
+                  "dsound",
+                  "winmm",
+                  "secur32",
+                  "crypt32",
+                  "netapi32",
+                  "userenv",
+                  "advapi32",
+                  "iphlpapi",
+              ],
+              extra_compile_args=["/EHsc", "/bigobj", "/DNOMINMAX"],
+          )
+
+          setup(
+              name="pjsua2",
+              version="$version",
+              py_modules=["pjsua2"],
+              ext_modules=[pjsua2_ext],
+          )
+          "@
+          Set-Content -Path "python\setup.py" -Value $setupPyContent
+
+          # 3. Build the wheel
           cd python
-          python setup.py build_ext --inplace
           python setup.py bdist_wheel
 
       - name: Upload Artifact
