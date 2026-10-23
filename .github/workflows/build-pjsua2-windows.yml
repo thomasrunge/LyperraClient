@@ -37,17 +37,6 @@ jobs:
         run: |
           swig -version
 
-      - name: Install OpenSSL
-        run: |
-          choco install openssl -y
-          $openSslDir = "C:\Program Files\OpenSSL-Win64"
-          if (Test-Path $openSslDir) {
-            echo "OPENSSL_ROOT_DIR=$openSslDir" >> $env:GITHUB_ENV
-            echo "$openSslDir\bin" >> $env:GITHUB_PATH
-            echo "INCLUDE=$env:INCLUDE;$openSslDir\include" >> $env:GITHUB_ENV
-            echo "LIB=$env:LIB;$openSslDir\lib;$openSslDir\lib\VC\x64\MD" >> $env:GITHUB_ENV
-          }
-
       - name: Set up MSBuild
         uses: microsoft/setup-msbuild@v2
 
@@ -64,6 +53,7 @@ jobs:
         run: |
           $configSite = @"
           #define PJ_HAS_SSL_SOCK 1
+          #define PJ_SSL_SOCK_IMP PJ_SSL_SOCK_IMP_SCHANNEL
           #define PJMEDIA_HAS_SRTP 1
           "@
           Set-Content -Path "pjlib\include\pj\config_site.h" -Value $configSite
@@ -71,7 +61,8 @@ jobs:
       - name: Build PJSIP (C/C++ libraries)
         working-directory: C:\pjsip
         run: |
-          msbuild.exe pjproject-vs14.sln /p:Configuration="Release" /p:Platform="${{ matrix.platform }}" /p:TreatWarningsAsErrors=false /m
+          # Build only the required PJSIP libraries and pjsua2_lib instead of all test/sample projects
+          msbuild.exe pjproject-vs14.sln /t:pjsua2_lib,libpjproject /p:Configuration="Release" /p:Platform="${{ matrix.platform }}" /p:TreatWarningsAsErrors=false /m
 
       - name: Generate SWIG bindings and build Python Wheel
         working-directory: C:\pjsip\pjsip-apps\src\swig\python
