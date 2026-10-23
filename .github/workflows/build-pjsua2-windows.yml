@@ -1,0 +1,99 @@
+name: Build pjsua2 Wheels
+
+on:
+  workflow_dispatch:
+    inputs:
+      pjproject_version:
+        description: 'PJSIP / pjproject Version or Tag'
+        required: true
+        default: '2.14.1'
+        type: string
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-windows:
+    name: Build Windows x64 (Python ${{ matrix.python-version }})
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.11', '3.12', '3.13']
+        platform: [x64]
+
+    steps:
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          architecture: ${{ matrix.platform }}
+
+      - name: Install Python build tools
+        run: |
+          python -m pip install --upgrade pip setuptools wheel build
+
+      - name: Install SWIG
+        run: |
+          choco install swig --version=4.1.1 -y
+          echo "C:\ProgramData\chocolatey\bin" >> $env:GITHUB_PATH
+
+      - name: Install OpenSSL
+        run: |
+          choco install openssl -y
+          $openSslDir = "C:\Program Files\OpenSSL-Win64"
+          if (Test-Path $openSslDir) {
+            echo "OPENSSL_ROOT_DIR=$openSslDir" >> $env:GITHUB_ENV
+            echo "$openSslDir\bin" >> $env:GITHUB_PATH
+            echo "INCLUDE=$env:INCLUDE;$openSslDir\include" >> $env:GITHUB_ENV
+            echo "LIB=$env:LIB;$openSslDir\lib;$openSslDir\lib\VC\x64\MD" >> $env:GITHUB_ENV
+          }
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Checkout pjproject
+        run: |
+          $version = "${{ inputs.pjproject_version }}"
+          if ([string]::IsNullOrEmpty($version)) {
+            $version = "2.14.1"
+          }
+          git clone --depth 1 --branch $version https://github.com/pjsip/pjproject.git C:\pjsip
+
+      - name: Configure config_site.h for TLS & SRTP
+        working-directory: C:\pjsip
+        run: |
+          $configSite = @"
+          #define PJ_HAS_SSL_SOCK 1
+          #define PJMEDIA_HAS_SRTP 1
+          "@
+          Set-Content -Path "pjlib\include\pj\config_site.h" -Value $configSite
+
+      - name: Build PJSIP (C/C++ libraries)
+        working-directory: C:\pjsip
+        run: |
+          msbuild.exe pjproject-vs14.sln /p:Configuration="Release" /p:Platform="${{ matrix.platform }}" /p:TreatWarningsAsErrors=false /m
+
+      - name: Generate SWIG bindings and build Python Wheel
+        working-directory: C:\pjsip\pjsip-apps\src\swig\python
+        run: |
+          # Generate SWIG wrapper files
+          cd ..
+          swig -I../../pjlib/include -I../../pjlib-util/include -I../../pjnath/include -I../../pjmedia/include -I../../pjsip/include -c++ -python -o python/pjsua2_wrap.cpp pjsua2.i
+          cd python
+          python setup.py build_ext --inplace
+          python setup.py bdist_wheel
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pjsua2-windows-py${{ matrix.python-version }}-${{ matrix.platform }}
+          path: C:\pjsip\pjsip-apps\src\swig\python\dist\*.whl
+
+      - name: Attach Wheels to Release (on Tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: C:\pjsip\pjsip-apps\src\swig\python\dist\*.whl
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

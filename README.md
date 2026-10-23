@@ -1,4 +1,6 @@
-_**Make it exist first, you can make it good later.**_
+<span style="display:block;text-align:center">![LyperraClient](/ui/lyperra.png)</span>
+<span style="display:block;text-align:center"><b>Make it exist first, you can make it good later.</b></span>
+
 
 ### Introduction
 
@@ -25,11 +27,16 @@ after reading that documentation. All other dependencies are available via `pip`
 
 #### Installation notes on Windows
 
-There is currently no public available package für [pjsua2](https://docs.pjsip.org/en/latest/pjsua2/intro.html) **with TLS support** on Windows or Linux available,
-you have to compile it by yourself.
+Manually compiling `pjsua2` with TLS and SRTP support on Windows can be tedious. To simplify this, a GitHub Actions workflow (`.github/workflows/build-pjsua2-windows.yml`) is available in this repository to automatically build pre-compiled `pjsua2` wheels (`.whl`) for Windows (x64) with TLS & SRTP enabled.
 
-There is a version without TLS, try `pip install pjsua2-python` but it won't work 100% with Starface.
-UCI works but no calls.
+You can download the built wheel from GitHub Actions Artifacts or Releases and install it directly via pip:
+
+```powershell
+pip install path\to\pjsua2-2.14.1-cp312-cp312-win_amd64.whl
+pip install -r requirements.txt
+```
+
+*(Note: Generic PyPI packages like `pjsua2-python` usually lack TLS/SRTP support and will not work properly with Starface.)*
 
 
 #### Installation notes on Linux
@@ -91,6 +98,7 @@ installation and put it into Lyperra's directory.
 Of course you also need the file with the chat history data. On Windows it is located in
 `%APPDATA%\STARFACE GmbH\WinApp\ChatHistory`. There should be just one file, bring it over to Lyperra's directory.
 
+> [!NOTE]
 > I will not provide the key or any information how to obtain it.
 
 (Descriptions on how to import data from an MacOS installation is highly welcome!)
@@ -104,7 +112,9 @@ On Linux you have to prepare your system for the client to run without root perm
 the HID interface so it can access the headset.
 
 Edit
-> /etc/udev/rules.d/50-jabra.rules
+```
+/etc/udev/rules.d/50-jabra.rules
+```
 
 and add
 ```
