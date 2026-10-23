@@ -1,4 +1,22 @@
-import hid
+import os
+import sys
+from pathlib import Path
+
+# Unter Windows ab Python 3.8 wird das aktuelle Verzeichnis nicht mehr automatisch
+# nach DLLs durchsucht. DLL-Verzeichnisse müssen explizit registriert werden.
+if sys.platform == "win32" and hasattr(os, "add_dll_directory"):
+    for folder in (Path(__file__).resolve().parent.parent, Path(__file__).resolve().parent):
+        if (folder / "hidapi.dll").exists() or (folder / "libhidapi-0.dll").exists():
+            try:
+                os.add_dll_directory(str(folder))
+            except Exception:
+                pass
+
+try:
+    import hid
+except Exception:
+    hid = None
+
 import threading
 import time
 from PySide6.QtCore import QObject, Signal
@@ -18,7 +36,7 @@ class HeadsetManager(QObject):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.device: hid.Device | None = None
+        self.device = None
         self._running = False
         self._thread: threading.Thread | None = None
         self._last_hook = False
@@ -31,6 +49,10 @@ class HeadsetManager(QObject):
         self.logger.emit("HEADSET", message)
 
     def connect_device(self) -> bool:
+        if hid is None:
+            self.device = None
+            self.log("Kein 🎧 Treiber (hidapi) verfügbar")
+            return False
         try:
             self.device = hid.Device(JABRA_VID, JABRA_PID)
             self._running = True
