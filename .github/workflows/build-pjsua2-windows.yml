@@ -72,8 +72,14 @@ jobs:
             $version = "2.17"
           }
 
-          # 1. Run SWIG with properly quoted include paths
-          swig.exe "-I../../pjlib/include" "-I../../pjlib-util/include" "-I../../pjnath/include" "-I../../pjmedia/include" "-I../../pjsip/include" -c++ -python -outdir python -o python/pjsua2_wrap.cpp pjsua2.i
+          # 1. Run SWIG with absolute include paths and c++ mode
+          swig.exe -I"C:/pjsip/pjlib/include" -I"C:/pjsip/pjlib-util/include" -I"C:/pjsip/pjnath/include" -I"C:/pjsip/pjmedia/include" -I"C:/pjsip/pjsip/include" -c++ -python -outdir python -o python/pjsua2_wrap.cpp pjsua2.i
+
+          # Check if SWIG succeeded
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path "python\pjsua2_wrap.cpp")) {
+            Write-Error "SWIG generation failed!"
+            exit 1
+          }
 
           # 2. Write MSVC-compatible setup.py for setuptools
           $setupPyContent = @"
