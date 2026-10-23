@@ -1,7 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Thomas Runge <tom@truwo.de>
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
-from fcntl import FASYNC
 
 from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QPointF, QRect, QVariantAnimation, Qt
 from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter
