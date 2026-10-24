@@ -62,7 +62,7 @@ jobs:
       - name: Generate SWIG bindings and install pjsua2
         working-directory: /home/runner/pjsip/pjsip-apps/src/swig
         run: |
-          make python
+          make python SWIG_FLAGS="-threads"
           cd python
           python setup.py bdist_wheel
           pip install dist/*.whl
@@ -128,6 +128,8 @@ jobs:
           cat << 'EOF' > AppDir/AppRun
           #!/bin/sh
           HERE="$(dirname "$(readlink -f "${0}")")"
+          export GIO_MODULE_DIR=""
+          export GIO_EXTRA_MODULES=""
           exec "${HERE}/usr/bin/LyperraClient" "$@"
           EOF
           chmod +x AppDir/AppRun

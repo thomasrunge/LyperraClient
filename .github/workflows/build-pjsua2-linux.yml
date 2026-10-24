@@ -73,7 +73,7 @@ jobs:
       - name: Generate SWIG bindings and build Python Wheel
         working-directory: /home/runner/pjsip/pjsip-apps/src/swig
         run: |
-          make python
+          make python SWIG_FLAGS="-threads"
           cd python
           python setup.py bdist_wheel
 
