@@ -55,7 +55,7 @@ jobs:
       - name: Build PJSIP (C/C++ libraries)
         working-directory: /home/runner/pjsip
         run: |
-          ./configure CFLAGS="-fPIC" CXXFLAGS="-fPIC" --enable-shared --disable-sound-null
+          ./configure CFLAGS="-fPIC" CXXFLAGS="-fPIC" --disable-sound-null
           make dep
           make -j$(nproc)
 
@@ -102,6 +102,11 @@ jobs:
 
           # PyInstaller-Bundle kopieren
           cp -r dist/LyperraClient/* AppDir/usr/bin/
+
+          # Vermeide Konflikte mit Host-Treibern (Mesa/Audio/System):
+          # Entferne gebündelte libstdc++ und libgcc_s, damit die abwärtskompatible System-Bibliothek genutzt wird
+          find AppDir -name "libstdc++.so*" -delete
+          find AppDir -name "libgcc_s.so*" -delete
 
           # Icons & Desktop Entry kopieren
           cp ui/lyperra.png AppDir/lyperra.png

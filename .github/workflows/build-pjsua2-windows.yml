@@ -1,4 +1,4 @@
-name: Build pjsua2 Wheels
+name: Build pjsua2 Windows Wheels
 
 on:
   workflow_dispatch:
