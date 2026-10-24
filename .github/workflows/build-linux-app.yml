@@ -104,10 +104,11 @@ jobs:
           # PyInstaller-Bundle kopieren
           cp -r dist/LyperraClient/* AppDir/usr/bin/
 
-          # Vermeide Konflikte mit Host-Treibern (Mesa/Audio/System):
-          # Entferne gebündelte libstdc++ und libgcc_s, damit die abwärtskompatible System-Bibliothek genutzt wird
+          # Vermeide Konflikte mit Host-Treibern (Mesa/Audio/System/X11/XCB):
+          # Entferne gebündelte Bibliotheken, damit stets die System-Bibliotheken des Linux-Hosts genutzt werden
           find AppDir -name "libstdc++.so*" -delete
           find AppDir -name "libgcc_s.so*" -delete
+          find AppDir -name "libxkbcommon*.so*" -delete
 
           # Icons & Desktop Entry kopieren
           cp ui/lyperra.png AppDir/lyperra.png
