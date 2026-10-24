@@ -157,6 +157,9 @@ class HeadsetManager(QObject):
 
     def stop(self):
         self._running = False
+        if self._thread and self._thread.is_alive():
+            self._thread.join(timeout=1.0)
+            self._thread = None
         if self.device:
             try:
                 self.set_idle()
