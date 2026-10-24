@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import asyncio
+import faulthandler
 import os
 import logging
 from pathlib import Path
@@ -1498,6 +1499,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
 
 
 def main():
+    faulthandler.enable()
     logging.info(f"STARTING LyperraClient {VERSION}")
 
     app = QtWidgets.QApplication(sys.argv)
