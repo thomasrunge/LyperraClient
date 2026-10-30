@@ -53,7 +53,6 @@ jobs:
           #define PJMEDIA_AUD_DEV_MAX_DEVS 128
           EOF
 
-          sed -i -E 's/#define MAX_FILE_NAMES\s+[0-9]+/#define MAX_FILE_NAMES          128/' pjsip/src/pjsua2/media.cpp
           sed -i -E 's/#define MAX_DEV_COUNT\s+[0-9]+/#define MAX_DEV_COUNT           128/' pjsip/src/pjsua2/media.cpp
 
       - name: Build PJSIP (C/C++ libraries)
