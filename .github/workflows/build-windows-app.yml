@@ -33,15 +33,13 @@ jobs:
         run: |
           git clone --depth 1 --branch 2.17 https://github.com/pjsip/pjproject.git C:\pjsip
 
-      - name: Configure config_site.h for Schannel TLS, SRTP & WASAPI
+      - name: Configure config_site.h for Schannel TLS & SRTP
         working-directory: C:\pjsip
         run: |
           $configSite = @"
           #define PJ_HAS_SSL_SOCK 1
           #define PJ_SSL_SOCK_IMP PJ_SSL_SOCK_IMP_SCHANNEL
           #define PJMEDIA_HAS_SRTP 1
-          #define PJMEDIA_AUDIO_DEV_HAS_WASAPI 1
-          #define PJMEDIA_AUDIO_DEV_HAS_WMME 0
           "@
           Set-Content -Path "pjlib\include\pj\config_site.h" -Value $configSite
 
