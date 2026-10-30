@@ -63,6 +63,16 @@ git clone https://github.com/pjsip/pjproject.git
 cd pjproject
 git checkout 2.17   # current stable version
 echo "export CFLAGS += -fPIC" > user.mak
+```
+
+It is recommended to increase PJMEDIA_AUD_DEV_MAX_DEVS to more then the default 64:
+```bash
+echo "#define PJMEDIA_AUD_DEV_MAX_DEVS 128" >> pjlib/include/pj/config_site.h
+```
+AND change `MAX_DEV_COUNT` and `MAX_FILE_NAMES` in `pjsip/src/pjsua2/media.cpp` to the same value (128).
+
+
+```bash
 ./configure --enable-shared
 make dep
 make
@@ -112,8 +122,14 @@ Of course you also need the file with the chat history data. On Windows it is lo
 
 #### Supporting Headsets
 
-All I have available is a Jabra PRO 935, current support is limited to that. Feel free to extend support
-for other headsets.
+Supported are the Jabra PRO 935, the Jabra Evolve2 40 (Mono) and the EPOS IMPACT 5000 (via its USB dongle
+IMPACT D1). If several of them are connected, the first one found is used.
+On the Evolve2 40 the microphone boom arm has no position status, every move (up or down)
+is reported as a mute toggle while a call is active, and the client simply toggles the call mute on every pulse. The
+mute state of the headset itself (LED on the cable) is not mirrored. Feel free to extend support for other headsets.
+
+Audio-device changes reported by Qt are debounced and refresh the softphone's device list. If a headset HID connection
+was lost during a USB re-enumeration, the client also reconnects it and restores the current call/ringing state.
 
 On Linux you have to prepare your system for the client to run without root permissions. We need a udev-rule for
 the HID interface so it can access the headset.
@@ -125,8 +141,10 @@ Edit
 
 and add
 ```
-# Jabra PRO 935 (Vendor ID 0b0e = GN Netcom / Jabra)
+# Jabra PRO 935, Evolve2 40 (Vendor ID 0b0e = GN Netcom / Jabra)
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0b0e", MODE="0660", TAG+="uaccess"
+# EPOS IMPACT 5000 (Vendor ID 1395 = EPOS)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1395", MODE="0660", TAG+="uaccess"
 ```
 Then reload:
 ```bash

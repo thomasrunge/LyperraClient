@@ -33,15 +33,21 @@ jobs:
         run: |
           git clone --depth 1 --branch 2.17 https://github.com/pjsip/pjproject.git C:\pjsip
 
-      - name: Configure config_site.h for Schannel TLS & SRTP
+      - name: Configure config_site.h and patch media.cpp
         working-directory: C:\pjsip
         run: |
           $configSite = @"
           #define PJ_HAS_SSL_SOCK 1
           #define PJ_SSL_SOCK_IMP PJ_SSL_SOCK_IMP_SCHANNEL
           #define PJMEDIA_HAS_SRTP 1
+          #define PJMEDIA_AUD_DEV_MAX_DEVS 128
           "@
           Set-Content -Path "pjlib\include\pj\config_site.h" -Value $configSite
+
+          (Get-Content pjsip\src\pjsua2\media.cpp) `
+            -replace '#define MAX_FILE_NAMES\s+\d+', '#define MAX_FILE_NAMES          128' `
+            -replace '#define MAX_DEV_COUNT\s+\d+', '#define MAX_DEV_COUNT           128' | `
+            Set-Content pjsip\src\pjsua2\media.cpp
 
       - name: Build PJSIP (C/C++ libraries)
         working-directory: C:\pjsip
