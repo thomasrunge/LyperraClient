@@ -17,11 +17,13 @@ import uuid
 
 import MainUI
 from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6.QtMultimedia import QMediaDevices
 from PySide6.QtWidgets import QApplication, QWidget, QListWidgetItem, QFileDialog, QDialog, QMenu, QMessageBox
 
+from idlewatcher import WindowsIdleWatcher
 from restclient import RestClient
 from uciclient import UciClient, CallPresets, Period
-from sipclient import SipClient
+from sipclient import SipClient, SipCall
 from tones import ToneManager, ToneType
 from logindialog import LoginDialog
 from lcheckbox import LCheckBox
@@ -29,7 +31,7 @@ from functionkeywidget import FunctionKeyWidget
 from addressbooktablemodel import AddressBookTableModel
 from calltablemodel import CallTableModel
 from chatwidget import ChatWidget
-from headsetmanager import HeadsetManager
+from headsetmanager import HeadsetManager, HID_MODE_STD
 from lbuttondelegate import LButtonDelegate
 from twolinedelegate import TwoLineDelegate
 from chatmodel import LMessageModel, LMessageDelegate
@@ -218,7 +220,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
             "Unofficial Linux-first desktop client for STARFACE PBX: SIP calls, presence, phone book and chat - written in Python with Qt/PySide6 and PJSIP."
             "<br><br><br>"
             f"using PySide6 version {QtCore.QLibraryInfo.version().toString()}<br>"
-            f"using pjsua2/PJSIP version {getattr(pj, '__version__', '2.17')}<br>"
+            f"using pjsua2/PJSIP version {pj.Endpoint().libVersion().full}<br>"
             f"using slixmpp version {slixmppversion}<br>"
             f"using requests version {requestsversion}<br>"
             f"using pydantic version {pydanticversion}<br>"
@@ -230,16 +232,48 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
 
         self.sip_client = SipClient(self)
         self.sip_client.log.connect(self.on_log)
-
-        self.headset = HeadsetManager(self)
-        self.headset.logger.connect(self.on_log)
-        self.headset.hook_short_pressed.connect(self._on_headset_hook_short)
-        self.headset.hook_long_pressed.connect(self._on_headset_hook_long)
-        self.headset.cradle_changed.connect(self._on_headset_cradle)
-        self.headset.mute_toggled.connect(self._on_headset_toggle_mic)
         self.sip_client.incoming_call.connect(lambda: self._on_headset_set_ringing(True))
         self.sip_client.call_state_changed.connect(self._on_headset_call_state)
-        self.headset.connect_device()
+        self._audio_combo_signals_connected = False
+
+        self.label_battery_headset.setVisible(False)
+        self.label_battery_percent.setVisible(False)
+        self.label_battery_charging.setVisible(False)
+        self.label_battery_alert.setVisible(False)
+
+        self.headset = HeadsetManager(self, hid_mode=HID_MODE_STD, log_raw=False)
+        self.headset.logger.connect(self.on_log)
+        self.headset.hook_off_pressed.connect(self._on_headset_hook_off)
+        self.headset.hook_on_pressed.connect(self._on_headset_hook_on)
+        self.headset.reject_call_pressed.connect(self._on_headset_reject_call)
+        self.headset.cradle_changed.connect(self._on_headset_cradle)
+        self.headset.mute_pressed.connect(self._on_headset_toggle_mic)
+        self.headset.volume_up_pressed.connect(self._on_headset_volume_up)
+        self.headset.volume_down_pressed.connect(self._on_headset_volume_down)
+        self.headset.battery_changed.connect(self._on_headset_battery)
+        self._headset_reconnect_timer = QtCore.QTimer(self)
+        self._headset_reconnect_timer.setSingleShot(True)
+        self._headset_reconnect_timer.timeout.connect(self._retry_headset_connection)
+        self._connect_headset()
+
+        self._on_audio_devices_changed()
+        self._media_devices = QMediaDevices(self)
+        self._audio_dev_signature = self._audio_device_signature()
+        self._audio_change_timer = QtCore.QTimer(self)
+        self._audio_change_timer.setSingleShot(True)
+        self._audio_change_timer.setInterval(500)
+        self._audio_change_timer.timeout.connect(self._check_audio_devices_changed)
+        self._media_devices.audioInputsChanged.connect(self._audio_change_timer.start)
+        self._media_devices.audioOutputsChanged.connect(self._audio_change_timer.start)
+
+        if sys.platform == "win32":
+            self._idle_watcher = WindowsIdleWatcher(
+                idle_threshold_seconds=300,
+                check_interval_ms=5000,
+                parent=self
+            )
+            self._idle_watcher.idle_changed.connect(self._on_user_idle_changed)
+            self._idle_watcher.start()
 
         self._connecting = False
         self._timer = QtCore.QTimer()
@@ -275,6 +309,56 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
 
         self.comboBox_audio_ringtone.currentIndexChanged.connect(self._on_audio_ringtone_changed)
         self.comboBox_audio_chattone.currentIndexChanged.connect(self._on_audio_chattone_changed)
+
+    def _connect_headset(self, reconnect: bool = False) -> bool:
+        connected = self.headset.reconnect() if reconnect else self.headset.connect_device()
+        name = self.headset.get_headset_name()
+        self.label_battery_headset.setToolTip(name or "Kein unterstütztes Headset verbunden")
+        self.label_battery_headset.setVisible(connected)
+        if connected:
+            self._headset_reconnect_timer.stop()
+        return connected
+
+    def _retry_headset_connection(self):
+        if not self.headset.is_connected() and not self._connect_headset(reconnect=True):
+            self.label_battery_headset.setVisible(False)
+            self.label_battery_percent.setVisible(False)
+            self.on_log("HEADSET", "Wiederverbindung fehlgeschlagen; warte auf nächste Geräteänderung")
+
+    @staticmethod
+    def _audio_device_signature() -> tuple[tuple[str, ...], tuple[str, ...]]:
+        ins = tuple(sorted(bytes(d.id()).hex() for d in QMediaDevices.audioInputs()))
+        outs = tuple(sorted(bytes(d.id()).hex() for d in QMediaDevices.audioOutputs()))
+        return ins, outs
+
+    def _check_audio_devices_changed(self):
+        sig = self._audio_device_signature()
+        if sig == self._audio_dev_signature:
+            return
+        self._audio_dev_signature = sig
+        self._on_audio_devices_changed()
+
+    def _on_audio_devices_changed(self):
+        self.on_log("AUDIO", "Änderung der Audiogeräte erkannt")
+        if not self.headset.is_connected() and not self._connect_headset(reconnect=True):
+            self._headset_reconnect_timer.start(2000)
+
+        if not self.sip_client.is_active():
+            return
+        if not self.sip_client.refresh_audio_devices():
+            return
+
+        self._fill_audio_devices()
+        capture_index = self.comboBox_audio_in.currentData()
+        output_index = self.comboBox_audio_out.currentData()
+        ring_index = self.comboBox_audio_ring.currentData()
+        if capture_index is not None:
+            self.sip_client.set_audio_devices(capture_index=capture_index)
+        if self.activecallmanager:
+            if output_index is not None:
+                self.activecallmanager.set_audio_dev_out(output_index)
+            if ring_index is not None:
+                self.activecallmanager.set_audio_dev_ring(ring_index)
 
     def on_connected(self):
         self.on_log("START", "CONNECTED!")
@@ -525,17 +609,68 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
             else:
                 self.on_log("SOFTPHONE", f"register_sip_phone failed: {ex}")
 
-        audio_devs = self.sip_client.list_audio_devices()
-        for d in audio_devs:
-            if d["input_count"] > 0:
-                self.comboBox_audio_in.addItem(d.get("name"), d.get("index"))
-            if d["output_count"] > 0:
-                self.comboBox_audio_out.addItem(d.get("name"), d.get("index"))
-                self.comboBox_audio_ring.addItem(d.get("name"), d.get("index"))
-        self.comboBox_audio_in.currentIndexChanged.connect(self._on_audio_in_changed)
-        self.comboBox_audio_out.currentIndexChanged.connect(self._on_audio_out_changed)
-        self.comboBox_audio_ring.currentIndexChanged.connect(self._on_audio_ring_changed)
+        self._fill_audio_devices()
+        if not self._audio_combo_signals_connected:
+            self.comboBox_audio_in.currentIndexChanged.connect(self._on_audio_in_changed)
+            self.comboBox_audio_out.currentIndexChanged.connect(self._on_audio_out_changed)
+            self.comboBox_audio_ring.currentIndexChanged.connect(self._on_audio_ring_changed)
+            self._audio_combo_signals_connected = True
         self._reset_preferences()
+
+    def _fill_audio_devices(self) -> None:
+        combos = (self.comboBox_audio_in, self.comboBox_audio_out, self.comboBox_audio_ring)
+        selected_names = [combo.currentText() for combo in combos]
+        blocked = [combo.blockSignals(True) for combo in combos]
+        for combo in combos:
+            combo.clear()
+
+        qt_inputs = [device.description() for device in QMediaDevices.audioInputs()]
+        qt_outputs = [device.description() for device in QMediaDevices.audioOutputs()]
+
+        audio_devs = self.sip_client.list_audio_devices()
+        self.on_log("AUDIO", f"audio_devs: {len(audio_devs)}")
+        for device in audio_devs:
+            name = device["name"]
+            if device["input_count"] > 0:
+                in_name = self._match_full_audio_name(name, qt_inputs)
+                self.comboBox_audio_in.addItem(in_name, device["index"])
+            if device["output_count"] > 0:
+                out_name = self._match_full_audio_name(name, qt_outputs)
+                self.comboBox_audio_out.addItem(out_name, device["index"])
+                self.comboBox_audio_ring.addItem(out_name, device["index"])
+            self.on_log("AUDIO", f"DEV {device['index']}: {name} (Input: {device['input_count']}, Output: {device['output_count']})")
+
+        for combo, name in zip(combos, selected_names):
+            if name:
+                self._set_audio_combo_text(combo, name)
+        for combo, was_blocked in zip(combos, blocked):
+            combo.blockSignals(was_blocked)
+
+    @staticmethod
+    def _match_full_audio_name(name: str, full_names: list[str]) -> str:
+        """Ersetzt den von MME auf 31 Zeichen gekürzten pjsua2-Namen durch den vollständigen Qt-Namen."""
+        if name in full_names:
+            return name
+        prefix = name.rstrip()
+        if not prefix:
+            return name
+        matches = {full for full in full_names if full.startswith(prefix)}
+        return matches.pop() if len(matches) == 1 else name
+
+    @staticmethod
+    def _set_audio_combo_text(combo: QtWidgets.QComboBox, text: str) -> bool:
+        if not text:
+            combo.setCurrentIndex(0)
+            return False
+        idx = combo.findText(text)
+        if idx < 0:
+            prefix = text.rstrip()
+            matches = [i for i in range(combo.count()) if prefix and combo.itemText(i).startswith(prefix)]
+            idx = matches[0] if len(matches) == 1 else -1
+        if idx < 0:
+            return False
+        combo.setCurrentIndex(idx)
+        return True
 
     def on_log(self, tag: str, msg: str):
         text = f"{self._ts()} {tag}: {msg}"
@@ -606,6 +741,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
             )
             self.activecallmanager.log.connect(self.on_log)
             self.activecallmanager.neuer_anruf.connect(self.toolButton_aktive_telefonate.startBlink)
+            self.activecallmanager.mute_changed.connect(self._on_call_mute_changed)
 
     async def _make_function_key(self, key: FunctionKey) -> FunctionKeyWidget:
         fw = FunctionKeyWidget(key)
@@ -1294,51 +1430,89 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
                 w = self.container_favoriten_chat.get_widget(jid)
                 w.set_last_timestamp(messages[-1].timestamp)
 
-    def _on_headset_hook_short(self):
-        self.on_log("HEADSET", "hook short pressed")
-        # Fall A: Es gibt einen eingehenden Anruf (kein aktives Gespräch) -> Annehmen
-        #if self.activecallmanager.has_incoming_call() and not self.sip_client.active_call:
-        #    self.activecallmanager._accept_call()
-        # Fall B: Es gibt ein aktives Gespräch (kein Anklopfen) -> Auflegen
-        #elif self.sip_client.active_call and not self.activecallmanager.has_incoming_call():
-        #    self.activecallmanager._hangup_call()
+    def _on_headset_hook_off(self):
+        self.on_log("HEADSET", "HookOff Event empfangen")
+        # Fall A: Eingehender Anruf -> Annehmen
+        if self.activecallmanager.has_incoming_call():
+            self.activecallmanager.answer_incoming_call()
+        elif self.lineEdit_anruf.text().strip():
+            self._start_call()
+        else:
+            self.lineEdit_anruf.setFocus()
 
-    def _on_headset_hook_long(self):
-        self.on_log("HEADSET", "hook long pressed")
-        # Fall: Gespräch aktiv UND zweiter Anruf klopft an
-        #if self.sip_client.active_call and self.activecallmanager.has_incoming_call():
-        #    self.on_log("HEADSET", "Halte aktives Gespräch und nehme zweiten Anruf an")
-            # 1. Aktiven SIP-Call halten
-        #    self.sip_client.hold_call(self.sip_client.active_call)
-            # 2. Eingehenden Call annehmen
-        #    self.activecallmanager._accept_call()
+    def _on_headset_hook_on(self):
+        self.on_log("HEADSET", "HookOn Event empfangen")
+        # Fall B: Aktives Gespräch oder eingehender Anruf -> Auflegen/Abweisen
+        if self.sip_client.active_call or self.activecallmanager.has_incoming_call():
+            self.activecallmanager.hangup_active_call()
 
-    def _on_headset_cradle(self, off_hook: bool):
-        self.on_log("HEADSET", f"cradle {'off' if off_hook else 'on'}")
-        #if off_hook:
-        #    if self.activecallmanager.has_incoming_call():
-        #        self.activecallmanager._accept_call()
-        #else:
-        #    if self.sip_client.active_call:
-        #        self.activecallmanager._hangup_call()
+    def _on_headset_reject_call(self):
+        self.on_log("HEADSET", "Reject Call Event empfangen")
+        if not self.activecallmanager.reject_incoming_call():
+            # Headset hat lokal abgewiesen, die App kennt keinen klingelnden Anruf mehr
+            self.headset.set_ringing(False)
+
+    def _on_headset_volume_up(self):
+        self.on_log("HEADSET", "Lauter Event empfangen")
+
+    def _on_headset_volume_down(self):
+        self.on_log("HEADSET", "Leiser Event empfangen")
+
+    def _on_headset_battery(self, level: int, charging: bool, low: bool):
+        self.label_battery_headset.setVisible(True)
+        self.label_battery_percent.setVisible(True)
+        self.label_battery_percent.setText(f"{level} %")
+        self.label_battery_charging.setVisible(charging)
+        self.label_battery_alert.setVisible(low)
+        extra = []
+        if charging:
+            extra.append("lädt")
+        if low:
+            extra.append("schwach")
+        self.on_log("HEADSET", f"Akku {level} %" + (f" ({', '.join(extra)})" if extra else ""))
+
+    def _on_headset_cradle(self, undocked: bool):
+        # Annehmen/Auflegen beim Entnehmen/Zurücklegen übernimmt der HeadsetManager
+        # (über hook_off_pressed / hook_on_pressed), hier nur Information.
+        self.on_log("HEADSET", f"cradle {'off' if undocked else 'on'}")
 
     def _on_headset_toggle_mic(self):
         self.on_log("HEADSET", "toggle mic")
+        self.activecallmanager.toggle_mute_active_call()
 
     def _on_headset_set_ringing(self, ringing: bool):
         self.on_log("HEADSET", f"set ringing {ringing}")
         self.headset.set_ringing(ringing)
 
-    def _on_headset_call_state(self, call_state):
+    def _on_call_mute_changed(self, muted: bool):
+        self.on_log("HEADSET", f"Mute-Zustand geändert -> {muted}")
+        self.headset.set_muted(muted)
+
+    def _on_headset_call_state(self, call: SipCall, call_state: str):
+        self.on_log("HEADSET", f"new call state: {call_state}")
         # Klingeln beenden, sobald der Anruf angenommen oder beendet wurde
         if call_state in ("CONFIRMED", "CONNECTED"):
-            self.on_log("HEADSET", "RING!")
+            self.on_log("HEADSET", "STOP RING, OFF HOOK")
             self.headset.set_ringing(False)
             self.headset.set_off_hook(True)
         elif call_state in ("DISCONNECTED", "IDLE"):
-            self.on_log("HEADSET", "STOP RING!")
+            self.on_log("HEADSET", "STOP RING, ON HOOK")
             self.headset.set_ringing(False)
             self.headset.set_off_hook(False)
+            self.headset.set_muted(False)
+
+    def _on_user_idle_changed(self, is_idle: bool):
+        if not self.uci_client or not self.uci_client.is_connected():
+            return
+
+        if is_idle:
+            self.on_log("IDLE", "Benutzer ist inaktiv -> Setze Status auf 'Abwesend'")
+            self.uci_client.set_chat_presence("away", self.settings.autoaway_message)
+            self.toolButton_abwesend.setChecked(True)
+        else:
+            self.on_log("IDLE", "Benutzer ist wieder aktiv -> Setze Status auf 'Verfügbar'")
+            self.uci_client.set_chat_presence(None, "")
+            self.toolButton_verfuegbar.setChecked(True)
 
     def _on_tick(self):
         if self.uci_client and self.uci_client.is_connected():
@@ -1384,6 +1558,11 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         cfg.audio_out = self.comboBox_audio_out.currentText()
         cfg.audio_ring = self.comboBox_audio_ring.currentText()
         cfg.animation = self.checkBox_animation.isChecked()
+        cfg.autoaway = self.lineEdit_autoaway_timeout.text()
+        if hasattr(self, "_idle_watcher"):
+            self._idle_watcher.set_idle_threshold(60*cfg.autoaway)
+        cfg.autoaway_message = self.lineEdit_autoaway_message.text()
+
         if not cfg.save_password:
             cfg.password = None
         cfg.sync()
@@ -1431,6 +1610,8 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         self.checkBox_passwort_speichern.setChecked(cfg.save_password)
         self.checkBox_softphone_verwenden.setChecked(cfg.use_softphone)
         self.checkBox_animation.setChecked(cfg.animation)
+        self.lineEdit_autoaway_timeout.setText(str(cfg.autoaway))
+        self.lineEdit_autoaway_message.setText(cfg.autoaway_message)
 
         self._set_combo_text(self.comboBox_audio_ringtone, cfg.ringtone)
 
@@ -1440,9 +1621,9 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         if self._set_combo_text(self.comboBox_audio_chattone, cfg.chattone):
             self.chattone = self.comboBox_audio_chattone.currentData()
 
-        self._set_combo_text(self.comboBox_audio_in, cfg.audio_in)
-        self._set_combo_text(self.comboBox_audio_out, cfg.audio_out)
-        self._set_combo_text(self.comboBox_audio_ring, cfg.audio_ring)
+        self._set_audio_combo_text(self.comboBox_audio_in, cfg.audio_in)
+        self._set_audio_combo_text(self.comboBox_audio_out, cfg.audio_out)
+        self._set_audio_combo_text(self.comboBox_audio_ring, cfg.audio_ring)
 
     @staticmethod
     def _set_combo_text(combo: QtWidgets.QComboBox, text: str) -> bool:
@@ -1453,6 +1634,18 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         return False
 
     def closeEvent(self, ev: QtGui.QCloseEvent) -> None:
+
+        if hasattr(self, "_timer"):
+            self._timer.stop()
+
+        if hasattr(self, "_audio_devices_timer"):
+            self._audio_devices_timer.stop()
+
+        if hasattr(self, "_headset_reconnect_timer"):
+            self._headset_reconnect_timer.stop()
+
+        if hasattr(self, "_idle_watcher"):
+            self._idle_watcher.stop()
 
         if self.uci_client and self.uci_client.is_connected():
             self.uci_client.disconnect()

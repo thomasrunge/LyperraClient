@@ -44,6 +44,7 @@ TEXTE = {
 
 class _CallManagerSignals(QObject):
     neuer_anruf = Signal(str)
+    mute_changed = Signal(bool)
     log = Signal(str, str)
 
 
@@ -88,6 +89,7 @@ class CallManager:
         self.signals = _CallManagerSignals()
         self.log = self.signals.log
         self.neuer_anruf = self.signals.neuer_anruf
+        self.mute_changed = self.signals.mute_changed
 
         self._scrollArea_aktive_telefonate.item_selected.connect(self._on_call_selected)
 
@@ -317,6 +319,36 @@ class CallManager:
         self._hangup_call(call_id)
         self._resume_latest_held_call(exclude=call_id)
 
+    def reject_incoming_call(self) -> bool:
+        """Weist den klingelnden Anruf ab; ein laufendes Gespräch bleibt unberührt.
+
+        Abgewiesen wird über UCI: Klingelt der Anruf parallel auf mehreren Telefonen
+        (z.B. Softphone und Tischtelefon), würde ein SIP-Hangup nur den Softphone-Zweig
+        beenden und die Anlage auf den anderen Telefonen weiterklingeln lassen.
+        Den SIP-Zweig beendet die Anlage dabei selbst.
+        """
+        call_id = self._incoming_call_id()
+        if call_id is None:
+            self.log.emit("CALL", f"REJECT: no incoming call (states={dict(self._call_states)})")
+            return False
+        self.log.emit("CALL", f"REJECT CALL call_id={call_id} (UCI)")
+        asyncio.ensure_future(UciClient.instance().hangup(call_id))
+        return True
+
+    def toggle_mute_active_call(self) -> None:
+        call_id = self._active_call_id()
+        if call_id is None:
+            return
+        w = self._scrollArea_aktive_telefonate.get_widget(call_id)
+        if w is None:
+            return
+        if hasattr(w, "toggle_mute"):
+            w.toggle_mute()
+        elif hasattr(w, "toolButton_mic"):
+            w.toolButton_mic.toggle()
+        elif hasattr(w, "me") and w.me and hasattr(w.me, "toolButton_mic"):
+            w.me.toolButton_mic.toggle()
+
     def _get_sipcall(self, call_id: str) -> SipCall | None:
         try:
             sip_call_id = self._uci_to_sipcallid[call_id]
@@ -354,7 +386,7 @@ class CallManager:
                 sip_call_id = self._uci_to_sipcallid[call_id]
                 s_id = self._sip_to_sipcallid[sip_call_id]
                 sipcall = SipClient.instance().get_call(s_id)
-                self.log.emit("CALL", f" that's SIP call {sipcall is not None}")
+                self.log.emit("CALL", f" that's SIP call {sipcall.getInfo()}")
                 if sipcall:
                     sipcall.accept_call()
             except:
@@ -371,7 +403,7 @@ class CallManager:
                 sip_call_id = self._uci_to_sipcallid[call_id]
                 s_id = self._sip_to_sipcallid[sip_call_id]
                 sipcall = SipClient.instance().get_call(s_id)
-                self.log.emit("CALL", f" that's SIP call {sipcall is not None}")
+                self.log.emit("CALL", f" that's SIP call {sipcall.getInfo()}")
                 if sipcall:
                     sipcall.safe_hangup()
             except:
@@ -389,18 +421,19 @@ class CallManager:
                 sip_call_id = self._uci_to_sipcallid[call_id]
                 s_id = self._sip_to_sipcallid[sip_call_id]
                 sipcall = SipClient.instance().get_call(s_id)
-                self.log.emit("CALL", f" that's SIP call {sipcall is not None}")
+                self.log.emit("CALL", f" that's SIP call {sipcall.getInfo()}")
                 if sipcall:
                     sipcall.set_muted(mute)
             except:
                 self.log.emit("CALL", f"CALL NOT FOUND call_id={call_id}")
+        self.mute_changed.emit(mute)
 
     def _on_dialpad_clicked(self, call_id: str, digits: str):
         self.log.emit("CALL", f"DIALPAD CLICKED: {call_id} {digits}")
         sip_call_id = self._uci_to_sipcallid[call_id]
         s_id = self._sip_to_sipcallid[sip_call_id]
         sipcall = SipClient.instance().get_call(s_id)
-        self.log.emit("CALL", f" that's SIP call {sipcall is not None}")
+        self.log.emit("CALL", f" that's SIP call {sipcall.getInfo()}")
         if sipcall:
             sipcall.send_dtmf(digits)
             self.log.emit("CALL", f"  SIP DTMF {digits}")
@@ -470,7 +503,7 @@ class CallManager:
             s_id = self._sip_to_sipcallid[sip_call_id]
             sip_client = SipClient.instance()
             sipcall = sip_client.get_call(s_id)
-            self.log.emit("CALL", f" that's SIP call {sipcall is not None}")
+            self.log.emit("CALL", f" that's SIP call {sipcall.getInfo()}")
             sip_client.switch_call(sipcall)
             self.log.emit("CALL SWITCH", f"CALL SELECTED: {call_id}")
         except Exception as ex:
@@ -486,8 +519,9 @@ class CallManager:
         self.log.emit("SIP", f"call state for {cid}: {state_text}")
         match state_text:
             case "INCOMING":
-                SipClient.instance().set_audio_devices(playback_index=self._audio_dev_ring)
-                SipClient.instance().play_tone(self._ring_tone_path, loop=True)
+                if self._ring_tone_path:
+                    SipClient.instance().set_audio_devices(playback_index=self._audio_dev_ring)
+                    SipClient.instance().play_tone(self._ring_tone_path, loop=True)
             case "DISCONNECTED":
                 sc = SipClient.instance()
                 if sc.is_playing:
@@ -899,6 +933,15 @@ class CallFrameWidget(QWidget):
             self._opacity_effect = QGraphicsOpacityEffect(self)
             self.setGraphicsEffect(self._opacity_effect)
         self._opacity_effect.setOpacity(0.55 if held else 1.0)
+
+    def toggle_mute(self):
+        if self.me and hasattr(self.me, "toolButton_mic"):
+            self.me.toolButton_mic.toggle()
+        elif self.is_conference:
+            for p_w in self.participants.values():
+                if p_w.is_self and hasattr(p_w, "toolButton_mic"):
+                    p_w.toolButton_mic.toggle()
+                    break
 
     #def set_selected(self, selected: bool):
     #    print(f"XXX set_selected called on {self.call_id}: {selected}")

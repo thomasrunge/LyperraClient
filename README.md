@@ -43,7 +43,7 @@ pip install -r requirements.txt
 
 *(Note: Generic PyPI packages like `pjsua2-python` usually lack TLS/SRTP support and will not work properly with Starface.)*
 
-To use supported headsets (e.g. Jabra), fetch `hidapi.dll` (v0.15+) from [GitHub:libusb/hidapi](https://github.com/libusb/hidapi/releases) and place it in the LyperraClient directory.
+To use supported headsets, fetch `hidapi.dll` (v0.14+) from [GitHub:libusb/hidapi](https://github.com/libusb/hidapi/releases) and place it in the LyperraClient directory.
 
 
 #### Installation notes on Linux
@@ -53,7 +53,7 @@ You have to compile pjsua2 by yourself. Install these packages first:
 ```bash
 sudo apt install build-essential swig pkg-config libssl-dev libasound2-dev python3-dev python3-venv uuid-dev libhidapi-hidraw0`
 ```
-`libhidapi-hidraw0` is only required if you want to use one of the supported headsets.
+`libhidapi-hidraw0` is only required if you want to use one of the supported headsets. Make sure you get at least version 0.14.
 
 These are your next steps:
 
@@ -69,7 +69,7 @@ It is recommended to increase PJMEDIA_AUD_DEV_MAX_DEVS to more then the default 
 ```bash
 echo "#define PJMEDIA_AUD_DEV_MAX_DEVS 128" >> pjlib/include/pj/config_site.h
 ```
-AND change `MAX_DEV_COUNT` and `MAX_FILE_NAMES` in `pjsip/src/pjsua2/media.cpp` to the same value (128).
+AND change `MAX_DEV_COUNT` in `pjsip/src/pjsua2/media.cpp` to the same value.
 
 
 ```bash
@@ -122,11 +122,21 @@ Of course you also need the file with the chat history data. On Windows it is lo
 
 #### Supporting Headsets
 
-Supported are the Jabra PRO 935, the Jabra Evolve2 40 (Mono) and the EPOS IMPACT 5000 (via its USB dongle
-IMPACT D1). If several of them are connected, the first one found is used.
+Headset-Code is completely Vibe-coded, I have no clue about any USB-protocol. Existing code should work
+with any device that reports itself as "Telephony" device. Special support is included for headsets I have
+access to: the Jabra PRO 935, the Jabra Evolve2 40 (Mono) and the EPOS IMPACT 5000 (via its USB dongle
+IMPACT D1).
+
+If several of them are connected, the first one found is used.
+
+Tha Jabra PRO 935 and the EPOS report battery state, the Evolve2 40 has no battery. Battery state is not
+covered by Telephony-HID, we always need special support for that.
+
 On the Evolve2 40 the microphone boom arm has no position status, every move (up or down)
 is reported as a mute toggle while a call is active, and the client simply toggles the call mute on every pulse. The
-mute state of the headset itself (LED on the cable) is not mirrored. Feel free to extend support for other headsets.
+mute state of the headset itself (LED on the cable) is not mirrored.
+
+**Feel free to extend support for these or other headsets.**
 
 Audio-device changes reported by Qt are debounced and refresh the softphone's device list. If a headset HID connection
 was lost during a USB re-enumeration, the client also reconnects it and restores the current call/ringing state.
@@ -138,11 +148,13 @@ Edit
 ```
 /etc/udev/rules.d/50-jabra.rules
 ```
-
 and add
 ```
 # Jabra PRO 935, Evolve2 40 (Vendor ID 0b0e = GN Netcom / Jabra)
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0b0e", MODE="0660", TAG+="uaccess"
+```
+Same with any other, f.e. the EPOS (`/etc/udev/rules.d/51-epos.rules`):
+```
 # EPOS IMPACT 5000 (Vendor ID 1395 = EPOS)
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1395", MODE="0660", TAG+="uaccess"
 ```

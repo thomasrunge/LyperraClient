@@ -447,7 +447,7 @@ class UciClient(ClientXMPP):
             try:
                 await self.rpc_call("ucp.v30.requests.connection.keepAlive")
             except Exception as ex:
-                self._emit_log("KEEPALIVE", str(ex))
+                self._emit_log("KEEPALIVE ERROR", str(ex))
 
     async def _load_own_state(self) -> None:
         data = await self.rpc_call("ucp.v30.requests.userState.getUserState")

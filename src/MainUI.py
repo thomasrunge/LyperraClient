@@ -3,7 +3,7 @@
 ################################################################################
 ## Form generated from reading UI file 'MainUI.ui'
 ##
-## Created by: Qt User Interface Compiler version 6.11.2
+## Created by: Qt User Interface Compiler version 6.12.0
 ##
 ## WARNING! All changes made in this file will be lost when recompiling UI file!
 ################################################################################
@@ -36,7 +36,7 @@ class Ui_LyperraClient(object):
     def setupUi(self, LyperraClient):
         if not LyperraClient.objectName():
             LyperraClient.setObjectName(u"LyperraClient")
-        LyperraClient.resize(823, 852)
+        LyperraClient.resize(817, 884)
         icon = QIcon()
         icon.addFile(u":/SF/lyperra.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
         LyperraClient.setWindowIcon(icon)
@@ -180,6 +180,44 @@ class Ui_LyperraClient(object):
         self.verticalSpacer = QSpacerItem(20, 40, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
 
         self.verticalLayout.addItem(self.verticalSpacer)
+
+        self.horizontalLayout_battery = QHBoxLayout()
+        self.horizontalLayout_battery.setObjectName(u"horizontalLayout_battery")
+        self.label_battery_headset = QLabel(self.centralwidget)
+        self.label_battery_headset.setObjectName(u"label_battery_headset")
+        self.label_battery_headset.setMaximumSize(QSize(24, 24))
+        self.label_battery_headset.setPixmap(QPixmap(u":/SF/headphones_battery.svg"))
+        self.label_battery_headset.setScaledContents(True)
+        self.label_battery_headset.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        self.horizontalLayout_battery.addWidget(self.label_battery_headset)
+
+        self.label_battery_charging = QLabel(self.centralwidget)
+        self.label_battery_charging.setObjectName(u"label_battery_charging")
+        self.label_battery_charging.setMaximumSize(QSize(24, 24))
+        self.label_battery_charging.setPixmap(QPixmap(u":/SF/electric_bolt.svg"))
+        self.label_battery_charging.setScaledContents(True)
+        self.label_battery_charging.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        self.horizontalLayout_battery.addWidget(self.label_battery_charging)
+
+        self.label_battery_alert = QLabel(self.centralwidget)
+        self.label_battery_alert.setObjectName(u"label_battery_alert")
+        self.label_battery_alert.setMaximumSize(QSize(24, 24))
+        self.label_battery_alert.setPixmap(QPixmap(u":/SF/battery_alert.svg"))
+        self.label_battery_alert.setScaledContents(True)
+        self.label_battery_alert.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        self.horizontalLayout_battery.addWidget(self.label_battery_alert)
+
+
+        self.verticalLayout.addLayout(self.horizontalLayout_battery)
+
+        self.label_battery_percent = QLabel(self.centralwidget)
+        self.label_battery_percent.setObjectName(u"label_battery_percent")
+        self.label_battery_percent.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        self.verticalLayout.addWidget(self.label_battery_percent)
 
 
         self.horizontalLayout.addLayout(self.verticalLayout)
@@ -407,7 +445,7 @@ class Ui_LyperraClient(object):
         self.scrollArea_aktive_telefonate.setWidgetResizable(True)
         self.scrollAreaWidgetContents_aktive_telefonate = QWidget()
         self.scrollAreaWidgetContents_aktive_telefonate.setObjectName(u"scrollAreaWidgetContents_aktive_telefonate")
-        self.scrollAreaWidgetContents_aktive_telefonate.setGeometry(QRect(0, 0, 678, 751))
+        self.scrollAreaWidgetContents_aktive_telefonate.setGeometry(QRect(0, 0, 96, 26))
         self.verticalLayout_18 = QVBoxLayout(self.scrollAreaWidgetContents_aktive_telefonate)
         self.verticalLayout_18.setSpacing(6)
         self.verticalLayout_18.setObjectName(u"verticalLayout_18")
@@ -447,7 +485,7 @@ class Ui_LyperraClient(object):
         self.scrollArea_favoriten_anrufe.setWidgetResizable(True)
         self.scrollAreaWidgetContents_favoriten_anrufe = QWidget()
         self.scrollAreaWidgetContents_favoriten_anrufe.setObjectName(u"scrollAreaWidgetContents_favoriten_anrufe")
-        self.scrollAreaWidgetContents_favoriten_anrufe.setGeometry(QRect(0, 0, 136, 347))
+        self.scrollAreaWidgetContents_favoriten_anrufe.setGeometry(QRect(0, 0, 96, 26))
         self.verticalLayout_19 = QVBoxLayout(self.scrollAreaWidgetContents_favoriten_anrufe)
         self.verticalLayout_19.setObjectName(u"verticalLayout_19")
         self.verticalSpacer_6 = QSpacerItem(20, 250, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
@@ -475,7 +513,7 @@ class Ui_LyperraClient(object):
         self.scrollArea_favoriten_funktionstasten.setWidgetResizable(True)
         self.scrollAreaWidgetContents_favoriten_funktionstasten = QWidget()
         self.scrollAreaWidgetContents_favoriten_funktionstasten.setObjectName(u"scrollAreaWidgetContents_favoriten_funktionstasten")
-        self.scrollAreaWidgetContents_favoriten_funktionstasten.setGeometry(QRect(0, 0, 136, 346))
+        self.scrollAreaWidgetContents_favoriten_funktionstasten.setGeometry(QRect(0, 0, 96, 26))
         self.verticalLayout_20 = QVBoxLayout(self.scrollAreaWidgetContents_favoriten_funktionstasten)
         self.verticalLayout_20.setObjectName(u"verticalLayout_20")
         self.verticalSpacer_7 = QSpacerItem(20, 249, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
@@ -627,7 +665,7 @@ class Ui_LyperraClient(object):
         self.container_favoriten_chat.setWidgetResizable(True)
         self.scrollArea_favoriten_chat_child = QWidget()
         self.scrollArea_favoriten_chat_child.setObjectName(u"scrollArea_favoriten_chat_child")
-        self.scrollArea_favoriten_chat_child.setGeometry(QRect(0, 0, 38, 18))
+        self.scrollArea_favoriten_chat_child.setGeometry(QRect(0, 0, 96, 26))
         self.verticalLayout_17 = QVBoxLayout(self.scrollArea_favoriten_chat_child)
         self.verticalLayout_17.setObjectName(u"verticalLayout_17")
         self.verticalSpacer_5 = QSpacerItem(20, 40, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
@@ -783,7 +821,7 @@ class Ui_LyperraClient(object):
         self.scrollArea.setWidgetResizable(True)
         self.scrollAreaWidgetContents = QWidget()
         self.scrollAreaWidgetContents.setObjectName(u"scrollAreaWidgetContents")
-        self.scrollAreaWidgetContents.setGeometry(QRect(0, 0, 324, 672))
+        self.scrollAreaWidgetContents.setGeometry(QRect(0, 0, 184, 602))
         self.formLayout_2 = QFormLayout(self.scrollAreaWidgetContents)
         self.formLayout_2.setObjectName(u"formLayout_2")
         self.label_14 = QLabel(self.scrollAreaWidgetContents)
@@ -1279,6 +1317,45 @@ class Ui_LyperraClient(object):
 
         self.verticalLayout_5.addLayout(self.verticalLayout_22)
 
+        self.verticalLayout_23 = QVBoxLayout()
+        self.verticalLayout_23.setObjectName(u"verticalLayout_23")
+        self.label_autoaway = QLabel(self.page_einstellungen)
+        self.label_autoaway.setObjectName(u"label_autoaway")
+        font = QFont()
+        font.setBold(True)
+        self.label_autoaway.setFont(font)
+
+        self.verticalLayout_23.addWidget(self.label_autoaway)
+
+        self.horizontalLayout_16 = QHBoxLayout()
+        self.horizontalLayout_16.setObjectName(u"horizontalLayout_16")
+        self.label_36 = QLabel(self.page_einstellungen)
+        self.label_36.setObjectName(u"label_36")
+
+        self.horizontalLayout_16.addWidget(self.label_36)
+
+        self.lineEdit_autoaway_timeout = QLineEdit(self.page_einstellungen)
+        self.lineEdit_autoaway_timeout.setObjectName(u"lineEdit_autoaway_timeout")
+
+        self.horizontalLayout_16.addWidget(self.lineEdit_autoaway_timeout)
+
+        self.label_37 = QLabel(self.page_einstellungen)
+        self.label_37.setObjectName(u"label_37")
+
+        self.horizontalLayout_16.addWidget(self.label_37)
+
+        self.lineEdit_autoaway_message = QLineEdit(self.page_einstellungen)
+        self.lineEdit_autoaway_message.setObjectName(u"lineEdit_autoaway_message")
+
+        self.horizontalLayout_16.addWidget(self.lineEdit_autoaway_message)
+
+        self.horizontalLayout_16.setStretch(3, 1)
+
+        self.verticalLayout_23.addLayout(self.horizontalLayout_16)
+
+
+        self.verticalLayout_5.addLayout(self.verticalLayout_23)
+
         self.verticalSpacer_2 = QSpacerItem(20, 40, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
 
         self.verticalLayout_5.addItem(self.verticalSpacer_2)
@@ -1289,7 +1366,7 @@ class Ui_LyperraClient(object):
 
         self.verticalLayout_5.addWidget(self.buttonBox_einstellungen)
 
-        self.verticalLayout_5.setStretch(6, 1)
+        self.verticalLayout_5.setStretch(7, 1)
         self.stackedWidget.addWidget(self.page_einstellungen)
         self.page_about = QWidget()
         self.page_about.setObjectName(u"page_about")
@@ -1354,7 +1431,7 @@ class Ui_LyperraClient(object):
 
         self.retranslateUi(LyperraClient)
 
-        self.stackedWidget.setCurrentIndex(2)
+        self.stackedWidget.setCurrentIndex(6)
 
 
         QMetaObject.connectSlotsByName(LyperraClient)
@@ -1374,6 +1451,10 @@ class Ui_LyperraClient(object):
         self.toolButton_log.setText(QCoreApplication.translate("LyperraClient", u"Log", None))
         self.toolButton_einstellungen.setText(QCoreApplication.translate("LyperraClient", u"Einstellungen", None))
         self.toolButton_about.setText(QCoreApplication.translate("LyperraClient", u"\u00dcber", None))
+        self.label_battery_headset.setText("")
+        self.label_battery_charging.setText("")
+        self.label_battery_alert.setText("")
+        self.label_battery_percent.setText(QCoreApplication.translate("LyperraClient", u"0 %", None))
         self.lineEdit_anruf.setPlaceholderText(QCoreApplication.translate("LyperraClient", u"Name/Nummer eingeben", None))
 #if QT_CONFIG(tooltip)
         self.toolButton_rufliste.setToolTip(QCoreApplication.translate("LyperraClient", u"Wahlwiederholung", None))
@@ -1472,8 +1553,8 @@ class Ui_LyperraClient(object):
 "hr { height: 1px; border-width: 0; }\n"
 "li.unchecked::marker { content: \"\\2610\"; }\n"
 "li.checked::marker { content: \"\\2612\"; }\n"
-"</style></head><body style=\" font-family:'Noto Sans'; font-size:10pt; font-weight:400; font-style:normal;\">\n"
-"<p style=\"-qt-paragraph-type:empty; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px; font-family:'Segoe UI'; font-size:9pt;\"><br /></p></body></html>", None))
+"</style></head><body style=\" font-family:'Segoe UI'; font-size:9pt; font-weight:400; font-style:normal;\">\n"
+"<p style=\"-qt-paragraph-type:empty; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;\"><br /></p></body></html>", None))
         self.pushButton_log_trenner.setText(QCoreApplication.translate("LyperraClient", u"Trenner einf\u00fcgen", None))
         self.pushButton_log_clear.setText(QCoreApplication.translate("LyperraClient", u"L\u00f6schen", None))
         self.label_4.setText(QCoreApplication.translate("LyperraClient", u"Avatar", None))
@@ -1503,6 +1584,9 @@ class Ui_LyperraClient(object):
         self.toolButton_audio_chattone.setText("")
         self.label_35.setText(QCoreApplication.translate("LyperraClient", u"Visuell", None))
         self.checkBox_animation.setText(QCoreApplication.translate("LyperraClient", u"Animationen", None))
+        self.label_autoaway.setText(QCoreApplication.translate("LyperraClient", u"Auto-Abwesend (Abschalten mit \"0\", NUR WINDOWS!)", None))
+        self.label_36.setText(QCoreApplication.translate("LyperraClient", u"Minuten:", None))
+        self.label_37.setText(QCoreApplication.translate("LyperraClient", u"Nachricht:", None))
         self.toolButton_aboutqt.setText(QCoreApplication.translate("LyperraClient", u"\u00dcber QT...", None))
         self.label_lyperra.setText("")
     # retranslateUi

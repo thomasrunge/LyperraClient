@@ -334,7 +334,7 @@ class SipClient(QtCore.QObject):
 
             self._log_writer = None # SipLogWriter(self.signals)
             ep_cfg = pj.EpConfig()
-            ep_cfg.logConfig.level = 2
+            ep_cfg.logConfig.level = 4
             ep_cfg.logConfig.consoleLevel = 0
             # ep_cfg.logConfig.writer = self._log_writer
             self.ep.libInit(ep_cfg)
@@ -384,6 +384,8 @@ class SipClient(QtCore.QObject):
     def play_tone(self, path: Path, *, loop: bool = False) -> bool:
         if self.ep is None:
             self.signals.log.emit("SIP", "play_tone: endpoint not started")
+            return False
+        if not path:
             return False
         return self.player.play(path, loop=loop)
 
@@ -454,6 +456,17 @@ class SipClient(QtCore.QObject):
         except pj.Error as ex:
             self.signals.log.emit("SIP", f"list_audio_devices failed: {ex}")
         return out
+
+    def refresh_audio_devices(self) -> bool:
+        if self.ep is None:
+            self.signals.log.emit("SIP", "refresh_audio_devices: endpoint not started")
+            return False
+        try:
+            self.ep.audDevManager().refreshDevs()
+            return True
+        except Exception as ex:
+            self.signals.log.emit("SIP", f"refresh_audio_devices failed: {ex}")
+            return False
 
     def set_audio_devices(self, capture_index: int | None = None, playback_index: int | None = None) -> bool:
         if self.ep is None:

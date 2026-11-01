@@ -111,6 +111,8 @@ class LyperraSettings:
     geometry = Bytes()
     window_state = Bytes()
     animation = Bool(default=True)
+    autoaway = Int(default=5)
+    autoaway_message = Str(default="Automatisch abwesend (Inaktivität)")
 
     def __init__(self, prefix: str = "LyperraClient"):
         self.qsettings = QtCore.QSettings()

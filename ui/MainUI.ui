@@ -6,8 +6,8 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>823</width>
-    <height>852</height>
+    <width>817</width>
+    <height>884</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -331,6 +331,86 @@ Telefonate</string>
         </property>
        </spacer>
       </item>
+      <item>
+       <layout class="QHBoxLayout" name="horizontalLayout_battery">
+        <item>
+         <widget class="QLabel" name="label_battery_headset">
+          <property name="maximumSize">
+           <size>
+            <width>24</width>
+            <height>24</height>
+           </size>
+          </property>
+          <property name="text">
+           <string/>
+          </property>
+          <property name="pixmap">
+           <pixmap resource="sf.qrc">:/SF/headphones_battery.svg</pixmap>
+          </property>
+          <property name="scaledContents">
+           <bool>true</bool>
+          </property>
+          <property name="alignment">
+           <set>Qt::AlignmentFlag::AlignCenter</set>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QLabel" name="label_battery_charging">
+          <property name="maximumSize">
+           <size>
+            <width>24</width>
+            <height>24</height>
+           </size>
+          </property>
+          <property name="text">
+           <string/>
+          </property>
+          <property name="pixmap">
+           <pixmap resource="sf.qrc">:/SF/electric_bolt.svg</pixmap>
+          </property>
+          <property name="scaledContents">
+           <bool>true</bool>
+          </property>
+          <property name="alignment">
+           <set>Qt::AlignmentFlag::AlignCenter</set>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QLabel" name="label_battery_alert">
+          <property name="maximumSize">
+           <size>
+            <width>24</width>
+            <height>24</height>
+           </size>
+          </property>
+          <property name="text">
+           <string/>
+          </property>
+          <property name="pixmap">
+           <pixmap resource="sf.qrc">:/SF/battery_alert.svg</pixmap>
+          </property>
+          <property name="scaledContents">
+           <bool>true</bool>
+          </property>
+          <property name="alignment">
+           <set>Qt::AlignmentFlag::AlignCenter</set>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QLabel" name="label_battery_percent">
+        <property name="text">
+         <string>0 %</string>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignmentFlag::AlignCenter</set>
+        </property>
+       </widget>
+      </item>
      </layout>
     </item>
     <item>
@@ -474,7 +554,7 @@ Telefonate</string>
          <number>0</number>
         </property>
         <property name="currentIndex">
-         <number>2</number>
+         <number>6</number>
         </property>
         <widget class="QWidget" name="page_avatar">
          <layout class="QVBoxLayout" name="verticalLayout_6">
@@ -692,8 +772,8 @@ Telefonate</string>
               <rect>
                <x>0</x>
                <y>0</y>
-               <width>678</width>
-               <height>751</height>
+               <width>96</width>
+               <height>26</height>
               </rect>
              </property>
              <layout class="QVBoxLayout" name="verticalLayout_18">
@@ -764,8 +844,8 @@ Telefonate</string>
                    <rect>
                     <x>0</x>
                     <y>0</y>
-                    <width>136</width>
-                    <height>347</height>
+                    <width>96</width>
+                    <height>26</height>
                    </rect>
                   </property>
                   <layout class="QVBoxLayout" name="verticalLayout_19">
@@ -810,8 +890,8 @@ Telefonate</string>
                    <rect>
                     <x>0</x>
                     <y>0</y>
-                    <width>136</width>
-                    <height>346</height>
+                    <width>96</width>
+                    <height>26</height>
                    </rect>
                   </property>
                   <layout class="QVBoxLayout" name="verticalLayout_20">
@@ -1073,8 +1153,8 @@ Telefonate</string>
                   <rect>
                    <x>0</x>
                    <y>0</y>
-                   <width>38</width>
-                   <height>18</height>
+                   <width>96</width>
+                   <height>26</height>
                   </rect>
                  </property>
                  <layout class="QVBoxLayout" name="verticalLayout_17">
@@ -1308,8 +1388,8 @@ Telefonate</string>
                   <rect>
                    <x>0</x>
                    <y>0</y>
-                   <width>324</width>
-                   <height>672</height>
+                   <width>184</width>
+                   <height>602</height>
                   </rect>
                  </property>
                  <layout class="QFormLayout" name="formLayout_2">
@@ -1596,8 +1676,8 @@ p, li { white-space: pre-wrap; }
 hr { height: 1px; border-width: 0; }
 li.unchecked::marker { content: &quot;\2610&quot;; }
 li.checked::marker { content: &quot;\2612&quot;; }
-&lt;/style&gt;&lt;/head&gt;&lt;body style=&quot; font-family:'Noto Sans'; font-size:10pt; font-weight:400; font-style:normal;&quot;&gt;
-&lt;p style=&quot;-qt-paragraph-type:empty; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px; font-family:'Segoe UI'; font-size:9pt;&quot;&gt;&lt;br /&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+&lt;/style&gt;&lt;/head&gt;&lt;body style=&quot; font-family:'Segoe UI'; font-size:9pt; font-weight:400; font-style:normal;&quot;&gt;
+&lt;p style=&quot;-qt-paragraph-type:empty; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;br /&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
             </property>
             <property name="tabStopDistance">
              <double>40.000000000000000</double>
@@ -1645,7 +1725,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
          </layout>
         </widget>
         <widget class="QWidget" name="page_einstellungen">
-         <layout class="QVBoxLayout" name="verticalLayout_5" stretch="0,0,0,0,0,0,1">
+         <layout class="QVBoxLayout" name="verticalLayout_5" stretch="0,0,0,0,0,0,0,1">
           <property name="spacing">
            <number>20</number>
           </property>
@@ -2015,6 +2095,46 @@ li.checked::marker { content: &quot;\2612&quot;; }
            </layout>
           </item>
           <item>
+           <layout class="QVBoxLayout" name="verticalLayout_23">
+            <item>
+             <widget class="QLabel" name="label_autoaway">
+              <property name="font">
+               <font>
+                <bold>true</bold>
+               </font>
+              </property>
+              <property name="text">
+               <string>Auto-Abwesend (Abschalten mit &quot;0&quot;, NUR WINDOWS!)</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <layout class="QHBoxLayout" name="horizontalLayout_16" stretch="0,0,0,1">
+              <item>
+               <widget class="QLabel" name="label_36">
+                <property name="text">
+                 <string>Minuten:</string>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QLineEdit" name="lineEdit_autoaway_timeout"/>
+              </item>
+              <item>
+               <widget class="QLabel" name="label_37">
+                <property name="text">
+                 <string>Nachricht:</string>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QLineEdit" name="lineEdit_autoaway_message"/>
+              </item>
+             </layout>
+            </item>
+           </layout>
+          </item>
+          <item>
            <spacer name="verticalSpacer_2">
             <property name="orientation">
              <enum>Qt::Orientation::Vertical</enum>
@@ -2162,8 +2282,8 @@ li.checked::marker { content: &quot;\2612&quot;; }
  </resources>
  <connections/>
  <buttongroups>
-  <buttongroup name="buttonGroup_hauptmenu"/>
-  <buttongroup name="buttonGroup_kontakte"/>
   <buttongroup name="buttonGroup_chatverfuegbarkeit"/>
+  <buttongroup name="buttonGroup_kontakte"/>
+  <buttongroup name="buttonGroup_hauptmenu"/>
  </buttongroups>
 </ui>
