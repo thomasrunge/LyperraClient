@@ -443,11 +443,15 @@ class CallManager:
 
     def _participant_joined(self, call_name: str):
         self.log.emit("CONFERENCE", f"PARTICIPANT JOINED: {call_name}")
-        SipClient.instance().play_tone_name(ToneType.CONFERENCE_JOIN)
+        sc = SipClient.instance()
+        if not sc.is_playing:
+            sc.play_tone_name(ToneType.CONFERENCE_JOIN)
 
     def _participant_left(self, call_name: str):
         self.log.emit("CONFERENCE", f"PARTICIPANT LEFT: {call_name}")
-        SipClient.instance().play_tone_name(ToneType.CONFERENCE_LEAVE)
+        sc = SipClient.instance()
+        if not sc.is_playing:
+            sc.instance().play_tone_name(ToneType.CONFERENCE_LEAVE)
 
     def _participant_hangup(self, call_id: str, participant_id: str):
         self.log.emit("CONFERENCE", f"PARTICIPANT HANGUP: {participant_id} on {call_id}")
