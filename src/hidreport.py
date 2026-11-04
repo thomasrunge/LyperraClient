@@ -463,49 +463,73 @@ def build_battery_query(sequence: int, destination: int = GNP_DEVICE_ADDRESS) ->
 #   58 10 00 0d 23 01 00 63 f0 4f f8 04 00 01 4b 01 00   -> Byte 14 = Prozent
 # Bevor das Headset mit dem Dongle verbunden ist, kommt derselbe Frame mit Byte 14/15 = 00
 # (kein gültiger Ladestand, nicht 0 %).
-# Byte 15: meist 01; direkt nach dem Entnehmen aus der Ladeschale 00, obwohl Byte 14 schon den
-# Ladestand enthält (Bedeutung offen, daher nicht ausgewertet).
-# Byte 16 = 01, solange das Headset in der Ladeschale steckt, 00 nach dem Entnehmen.
-# Ob es "lädt" oder nur "eingesetzt" bedeutet, ist offen; gemeldet wird es als "lädt".
-# Einsetzen und Entnehmen melden den Dongle (in der Ladeschale) bei Windows ab und neu an.
+# Byte 15: wechselt zwischen 00 und 01 (vor dem Einsetzen 00, in der Schale und danach 01),
+# Bedeutung offen, daher nicht ausgewertet.
+# Byte 16 = 01, solange das Headset in der Ladeschale steckt, 00 nach dem Entnehmen (ohne EPOS
+# Connect bestätigt, Mitschnitt 02.11.2026). Ob es "lädt" oder nur "eingesetzt" bedeutet, ist offen;
+# gemeldet wird es als "lädt".
+# Einsetzen (und teils auch Entnehmen) meldet den Dongle (in der Ladeschale) bei Windows ab und neu an.
 # "Akku schwach" ist noch unbekannt.
 PAGE_EPOS_STATUS = 0xFF58
 EPOS_REPORT_ID = 0x58
 EPOS_REPORT_LEN = 64      # inkl. Report-ID
 EPOS_CMD_STATUS = bytes.fromhex("63 f0 4f f8")
 
-# Akku-Abfrage, EPOS, Frame:
-#   58 10 <Länge, 2 Byte, Nutzdaten + 3> <Sequenz << 4> 00 00 <Nutzdaten>, mit EE aufgefüllt
-# Nutzdaten (Little Endian): f066 (HwTestRequest) 01 00 | 005d | 0003 | fc | Befehl 4a 00
-# Antwort (Datenlänge 4):
-#   58 10 00 0d <xx> 01 00 67 f0 fc 00 04 00 64 01 01 00   -> Byte 13 = Prozent, Byte 15 = Ladezustand
-# Ladezustand: 00 = Headset außerhalb der Ladeschale, 01 = in der Ladeschale (lädt).
-# EPOS fasst 1, 2, 3 und 7 als "lädt" zusammen.
-# 67 f0 fc 00 kommt als Antwort auf jede HwTest-Abfrage; der Befehl steht nicht darin. Eine Antwort
-# zählt deshalb nur direkt nach der eigenen Akku-Abfrage.
-EPOS_BATTERY_QUERY = bytes.fromhex("66 f0 01 00 5d 00 03 00 fc 4a 00")
-EPOS_HW_TEST_REPLY = bytes.fromhex("67 f0 fc 00")
-_EPOS_CHARGING_STATES = (1, 2, 3, 7)
+# Abfragen (Output-Report 0x58), per USBPcap von EPOS Connect mitgeschnitten (02.11.2026):
+#   58 10 00 <Länge> 00 00 00 66 f0 01 00 5d 00 <n> 00 <n Befehlsbytes>, mit EE auf 64 Byte aufgefüllt
+#   <Länge> = Bytes ab Byte 4 bis zum letzten Befehlsbyte (11 + n). Keine Sequenznummer, kein
+#   Handshake: Byte 4 ist in allen Anfragen 00, der Dongle antwortet ohne weitere Vorbereitung.
+# Antwort: 58 10 00 <Länge> <xx> 01 00 67 f0 <Befehl[0]> 00 <Datenlänge> 00 <Daten>
+#   Der übrige Befehl steht nicht in der Antwort. Eine Antwort zählt deshalb nur direkt nach der
+#   eigenen Abfrage.
+# EPOS Connect fragt beim Start einmal "fc 3a 00" (Akku) und dann jede Sekunde "fc 4d 00" + "fc 38 00";
+# auf das Paar folgt ~0,5 s später die Akku-Statusmeldung (63 f0 4f f8 04 ...). Ohne Abfragen sendet
+# der Dongle keine Statusmeldungen.
+# Gesendet werden nur Abfragen aus EPOS_QUERIES (exakt so mitgeschnitten, reine Lesebefehle).
+EPOS_QUERIES = {
+    "battery": bytes.fromhex("fc 3a 00"),
+    # Sekunden-Abfrage von EPOS Connect (Paar). Darauf folgt ~0,5 s später die Statusmeldung
+    # 63 f0 4f f8 04 mit Akkustand und Ladeschale (Byte 16), siehe decode_epos_battery.
+    # Antwort poll_4d: 00 00; poll_38: 01 00, bzw. 00 00 solange das Headset nicht mit dem Dongle
+    # verbunden ist (Bedeutung sonst offen).
+    "poll_4d": bytes.fromhex("fc 4d 00"),
+    "poll_38": bytes.fromhex("fc 38 00"),
+}
+_EPOS_QUERY_HEADER = bytes.fromhex("66 f0 01 00 5d 00")
+
+# Akku-Antwort auf "fc 3a 00" (Datenlänge 8):
+#   58 10 00 11 <xx> 01 00 67 f0 fc 00 08 00 18 18 01 00 00 03 00 4b   -> Byte 20 = Prozent
+# Byte 13..19 (18 18 01 00 00 03 00): Bedeutung offen, bleibt auch beim Einsetzen/Entnehmen gleich.
+# Byte 20 = 00 nach dem Neuanmelden des Dongles (Einsetzen/Entnehmen), bis sich das Headset nach
+# ~13-15 s wieder mit ihm verbunden hat: Akkustand unbekannt, nicht 0 %. Ein Lade-Flag enthält diese
+# Antwort nicht; das liefert nur die Statusmeldung (Mitschnitte 02.11.2026).
+# 255 = Akkustand unbekannt (laut dciadapter.dll von EPOS Connect).
+EPOS_REPLY_HW_TEST = bytes.fromhex("67 f0 fc 00")
 
 
-def build_epos_battery_query(sequence: int) -> bytes:
-    """Output-Report 0x58 mit der Akku-Abfrage (inkl. Report-ID, auf EPOS_REPORT_LEN aufgefüllt)."""
-    length = len(EPOS_BATTERY_QUERY) + 3
-    report = bytes([EPOS_REPORT_ID, 0x10, length >> 8, length & 0xFF, (sequence & 0x0F) << 4, 0, 0])
-    report += EPOS_BATTERY_QUERY
+def build_epos_query(name: str) -> bytes:
+    """Output-Report 0x58 mit einer Abfrage aus EPOS_QUERIES (inkl. Report-ID, auf EPOS_REPORT_LEN aufgefüllt)."""
+    command = EPOS_QUERIES[name]
+    body = bytes(3) + _EPOS_QUERY_HEADER + bytes([len(command), 0]) + command
+    report = bytes([EPOS_REPORT_ID, 0x10, 0, len(body)]) + body
     return report + b"\xee" * (EPOS_REPORT_LEN - len(report))
 
 
+def is_epos_battery_reply(report: bytes) -> bool:
+    """True, wenn der Report 0x58 die Form der Antwort auf die Abfrage "battery" hat."""
+    return (len(report) >= 21 and report[0] == EPOS_REPORT_ID
+            and report[7:11] == EPOS_REPLY_HW_TEST and report[11:13] == b"\x08\x00")
+
+
 def decode_epos_battery_reply(report: bytes) -> BatteryStatus | None:
-    """Akkustand aus der Antwort auf build_epos_battery_query (Report 0x58 inkl. Report-ID-Byte)."""
-    if len(report) < 16 or report[0] != EPOS_REPORT_ID:
+    """Akkustand aus der Antwort auf die Abfrage "battery" (Report 0x58 inkl. Report-ID-Byte).
+    None, wenn es keine solche Antwort ist oder der Akkustand unbekannt ist (00 bzw. > 100)."""
+    if not is_epos_battery_reply(report):
         return None
-    if report[7:11] != EPOS_HW_TEST_REPLY or report[11:13] != b"\x04\x00":
+    level = report[20]
+    if level == 0 or level > 100:
         return None
-    level, state = report[13], report[15]
-    if level > 100:
-        return None
-    return BatteryStatus(level=level, charging=state in _EPOS_CHARGING_STATES, low=False, flags=state)
+    return BatteryStatus(level=level, charging=False, low=False, flags=report[18])
 
 
 def decode_epos_battery(report: bytes) -> BatteryStatus | None:

@@ -26,6 +26,7 @@ from uciclient import UciClient, CallPresets, Period
 from sipclient import SipClient, SipCall
 from tones import ToneManager, ToneType
 from logindialog import LoginDialog
+from loghighlighter import LogHighlighter
 from lcheckbox import LCheckBox
 from functionkeywidget import FunctionKeyWidget
 from addressbooktablemodel import AddressBookTableModel
@@ -205,6 +206,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         fwfont = QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.SystemFont.FixedFont)
         fwfont.setStyleHint(QtGui.QFont.StyleHint.TypeWriter)
         self.textEdit_log.setFont(fwfont)
+        self._log_highlighter = LogHighlighter(self.textEdit_log.document())
         locations = QtCore.QStandardPaths.standardLocations(
             QtCore.QStandardPaths.StandardLocation.AppDataLocation
         )
@@ -251,6 +253,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         self.headset.volume_up_pressed.connect(self._on_headset_volume_up)
         self.headset.volume_down_pressed.connect(self._on_headset_volume_down)
         self.headset.battery_changed.connect(self._on_headset_battery)
+        self.headset.connection_changed.connect(self._on_headset_connection)
         self._headset_reconnect_timer = QtCore.QTimer(self)
         self._headset_reconnect_timer.setSingleShot(True)
         self._headset_reconnect_timer.timeout.connect(self._retry_headset_connection)
@@ -311,18 +314,11 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         self.comboBox_audio_chattone.currentIndexChanged.connect(self._on_audio_chattone_changed)
 
     def _connect_headset(self, reconnect: bool = False) -> bool:
-        connected = self.headset.reconnect() if reconnect else self.headset.connect_device()
-        name = self.headset.get_headset_name()
-        self.label_battery_headset.setToolTip(name or "Kein unterstütztes Headset verbunden")
-        self.label_battery_headset.setVisible(connected)
-        if connected:
-            self._headset_reconnect_timer.stop()
-        return connected
+        # Anzeige und Tooltip aktualisiert _on_headset_connection
+        return self.headset.reconnect() if reconnect else self.headset.connect_device()
 
     def _retry_headset_connection(self):
         if not self.headset.is_connected() and not self._connect_headset(reconnect=True):
-            self.label_battery_headset.setVisible(False)
-            self.label_battery_percent.setVisible(False)
             self.on_log("HEADSET", "Wiederverbindung fehlgeschlagen; warte auf nächste Geräteänderung")
 
     @staticmethod
@@ -452,7 +448,8 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
             w = self.scrollArea_favoriten_anrufe.get_widget(pos)
         else:
             w = self.scrollArea_favoriten_funktionstasten.get_widget(pos)
-        w.update_status(key)
+        if w:
+            w.update_status(key)
 
     def on_call_state(self, call: Call):
         self.activecallmanager.update_call_data(call)
@@ -675,7 +672,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
     def on_log(self, tag: str, msg: str):
         text = f"{self._ts()} {tag}: {msg}"
         print(f"LY {text}", flush=True)
-        self.textEdit_log.append(text)
+        self.textEdit_log.appendPlainText(text)
 
     def _start_uci_client(self, login_id: str, password: str, server: str):
         cache_dir = QtCore.QStandardPaths.standardLocations(
@@ -1326,7 +1323,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         )
 
     def _on_log_trenner(self):
-        self.textEdit_log.append("─"*80)
+        self.textEdit_log.appendPlainText("─"*80)
 
     def _on_log_clear(self):
         self.textEdit_log.clear()
@@ -1470,6 +1467,17 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         if low:
             extra.append("schwach")
         self.on_log("HEADSET", f"Akku {level} %" + (f" ({', '.join(extra)})" if extra else ""))
+
+    def _on_headset_connection(self, connected: bool, name: str):
+        self.on_log("HEADSET", f"{name} verbunden" if connected else "Headset getrennt")
+        self.label_battery_headset.setToolTip(name or "Kein unterstütztes Headset verbunden")
+        self.label_battery_headset.setVisible(connected)
+        # Akkustand ist nach dem (Wieder-)Verbinden unbekannt, bis battery_changed kommt
+        self.label_battery_percent.setVisible(False)
+        self.label_battery_charging.setVisible(False)
+        self.label_battery_alert.setVisible(False)
+        if connected:
+            self._headset_reconnect_timer.stop()
 
     def _on_headset_cradle(self, undocked: bool):
         # Annehmen/Auflegen beim Entnehmen/Zurücklegen übernimmt der HeadsetManager
@@ -1692,6 +1700,10 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
 
 def main():
     logging.info(f"STARTING LyperraClient {VERSION}")
+
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("de.truwo.LyperraClient")
 
     app = QtWidgets.QApplication(sys.argv)
     app.setStyle("Fusion")

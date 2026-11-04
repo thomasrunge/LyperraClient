@@ -70,6 +70,14 @@ _REJECT_REPEAT_S = 0.5
 # Abstand bleibt Mute an, mit 0,5 s nicht (am IMPACT 5000 Go getestet). Mute wird so lange
 # zurückgehalten.
 _EPOS_MUTE_SETTLE_S = 1.0
+# EPOS: Ohne EPOS Connect meldet der Dongle den Akkustand nur auf Abfrage (siehe hidreport.EPOS_QUERIES).
+_EPOS_BATTERY_POLL_S = 60.0
+# EPOS: Antwortet der Dongle mit "Akkustand unbekannt" (Headset nach dem Neuanmelden des Dongles beim
+# Einsetzen/Entnehmen noch nicht wieder verbunden, ~13-15 s), wird nach dieser Zeit erneut gefragt.
+_EPOS_BATTERY_RETRY_S = 5.0
+# EPOS: Abfragen je Akku-Poll. "battery" liefert den Akkustand direkt, das Paar "poll_4d" + "poll_38"
+# löst die Statusmeldung mit Akkustand und Ladeschale aus (siehe hidreport.EPOS_QUERIES).
+_EPOS_BATTERY_QUERIES = ("battery", "poll_4d", "poll_38")
 
 
 @dataclass
@@ -414,6 +422,9 @@ class Headset(HeadsetSignals):
     def _handle_vendor_report(self, data: bytes):
         """Herstellerspezifische Reports (in den Unterklassen)."""
 
+    def request_battery(self) -> bool:
+        return False
+
     def _handle_telephony(self, ch: Channel, payload: bytes):
         changes = ch.changes(payload)
         if "hook" in changes:
@@ -716,9 +727,12 @@ class EposHeadset(Headset):
     - Langer Druck auf die Verbindungstaste beim Klingeln sendet Button 7 und kurz danach einen
       Drop-Puls (siehe Headset._is_reject).
     - Mute wird erst mute_settle_s nach Off-Hook gesendet (siehe _EPOS_MUTE_SETTLE_S).
-    - Akkustand kommt über Report 0x58: als Antwort auf request_battery (beim Verbinden) und als
-      Statusmeldung bei einer Änderung. Beim Einsetzen und Entnehmen meldet sich der Dongle neu an,
-      nach dem Wiederverbinden wird also erneut abgefragt.
+    - Akkustand kommt über Report 0x58 als Antwort auf request_battery: beim Verbinden und danach
+      alle _EPOS_BATTERY_POLL_S. Von selbst sendet der Dongle nichts. request_battery sendet die
+      Akku-Abfrage und das Abfragepaar von EPOS Connect; darauf folgt die Statusmeldung
+      (63 f0 4f f8 04) mit Akkustand und Ladeschale. Die Akku-Antwort selbst hat kein Lade-Flag,
+      dort gilt das aus der letzten Statusmeldung.
+      Beim Einsetzen und Entnehmen meldet sich der Dongle neu an, danach wird erneut abgefragt.
     """
 
     def __init__(self, endpoints: list[HidEndpoint] = (), name: str | None = None, log_raw: bool = True):
@@ -727,38 +741,67 @@ class EposHeadset(Headset):
         self._off_hook_at: float | None = None   # Zeitpunkt des letzten Wechsels auf Off-Hook
         self._mute_timer = None
         self._status_out = self._endpoint_for(KIND_OUTPUT, hr.EPOS_REPORT_ID, hr.PAGE_EPOS_STATUS)
-        self._status_seq = 0
         self._battery_requested = False   # eigene Akku-Abfrage wartet auf Antwort
+        self._battery_timer = None
+        self.battery_poll_s = _EPOS_BATTERY_POLL_S
+        self.battery_retry_s = _EPOS_BATTERY_RETRY_S
 
     def start(self, start_threads: bool = True):
         super().start(start_threads)
-        # Statusmeldungen kommen nur bei einer Änderung, deshalb den Akkustand gleich abfragen
-        self.request_battery()
+        if self._status_out is not None:
+            self._on_battery_timer()
 
     def request_battery(self) -> bool:
         """Fragt den Akkustand aktiv ab. Die Antwort kommt über den Lese-Thread und wird per
         battery_changed gemeldet."""
         if self._status_out is None:
             return False
-        self._status_seq = (self._status_seq + 1) & 0x0F
-        report = hr.build_epos_battery_query(self._status_seq)
         self._battery_requested = True
-        return self._write(self._status_out, report, f"Akku-Abfrage fehlgeschlagen ({report[:18].hex(' ')})")
+        for name in _EPOS_BATTERY_QUERIES:
+            report = hr.build_epos_query(name)
+            if not self._write(self._status_out, report, f"Akku-Abfrage fehlgeschlagen ({report[:18].hex(' ')})"):
+                return False
+        return True
+
+    def _on_battery_timer(self):
+        if not self._running:
+            return
+        self.request_battery()
+        self._schedule_battery(self.battery_poll_s)
+
+    def _schedule_battery(self, delay: float):
+        """Nächste Akku-Abfrage in delay s (ersetzt eine schon geplante)."""
+        with self._lock:
+            if self._battery_timer is not None:
+                self._battery_timer.cancel()
+                self._battery_timer = None
+            if self._running:
+                self._battery_timer = self._call_later(delay, self._on_battery_timer)
 
     def close(self):
         with self._lock:
-            timer, self._mute_timer = self._mute_timer, None
-        if timer is not None:
-            timer.cancel()
+            self._running = False   # kein neuer Akku-Timer mehr
+            timers = [self._mute_timer, self._battery_timer]
+            self._mute_timer = self._battery_timer = None
+        for timer in timers:
+            if timer is not None:
+                timer.cancel()
         super().close()
 
     def _handle_vendor_report(self, data: bytes):
         if data[0] != hr.EPOS_REPORT_ID:
             return
         battery = hr.decode_epos_battery(data)
-        if battery is None and self._battery_requested:
+        if battery is None and self._battery_requested and hr.is_epos_battery_reply(data):
+            self._battery_requested = False
             battery = hr.decode_epos_battery_reply(data)
-            self._battery_requested = battery is None
+            if battery is None:
+                # Akkustand unbekannt (Headset nach dem Neuanmelden noch nicht verbunden): bald erneut fragen
+                self._schedule_battery(self.battery_retry_s)
+            elif self.battery is not None:
+                # Die Antwort hat kein Lade-Flag: das aus der letzten Statusmeldung behalten
+                battery = hr.BatteryStatus(level=battery.level, charging=self.battery.charging,
+                                           low=battery.low, flags=battery.flags)
         if battery is not None:
             self._on_battery_status(battery)
 
@@ -801,12 +844,18 @@ class HeadsetManager(HeadsetSignals):
 
     Ist kein Headset verbunden, ist headset ein Headset ohne Endpunkte, das sich den
     Anrufzustand merkt.
+
+    connection_changed meldet jeden Wechsel des Headsets, auch das kurze Trennen und
+    Wiederverbinden (EPOS meldet sich beim Entnehmen und Einsetzen neu an). Nach dem Verbinden
+    sind Akku- und Dock-Zustand unbekannt, bis das neue Headset sie meldet.
     """
+    connection_changed = Signal(bool, str)   # verbunden, Name des Headsets ("" wenn getrennt)
 
     def __init__(self, parent=None, hid_mode: str = HID_MODE_KEEP, log_raw: bool = True):
         super().__init__(parent)
         self.hid_mode = hid_mode
         self.log_raw = log_raw
+        self._connection: tuple | None = None   # zuletzt gemeldet: (verbunden, Name)
         self.headset = Headset(log_raw=log_raw)
         self.attach(self.headset)
 
@@ -817,6 +866,10 @@ class HeadsetManager(HeadsetSignals):
             getattr(headset, name).connect(getattr(self, name))
         if headset.endpoints:
             headset.start(start_threads)
+        connection = (bool(headset.endpoints), headset.name or "")
+        if connection != self._connection:
+            self._connection = connection
+            self.connection_changed.emit(*connection)
 
     def get_headset_name(self) -> str | None:
         """Name des aktuell verbundenen Headsets, None wenn keines verbunden ist."""

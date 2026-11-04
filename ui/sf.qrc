@@ -1,5 +1,6 @@
 <RCC>
   <qresource prefix="SF">
+    <file>lyperra.ico</file>
     <file>electric_bolt.svg</file>
     <file>headphones_battery.svg</file>
     <file>battery_alert.svg</file>
