@@ -90,11 +90,11 @@ class ChatDatabase:
     def get_message(self, message_id: int) -> StoredMessage:
         query = """
             SELECT id, jid, display_name, message_text, timestamp, is_own
-            FROM messages m
+            FROM messages
             WHERE id = ?
         """
         with self._connect() as conn:
-            row = conn.execute(query, message_id).fetchone()
+            row = conn.execute(query, (message_id,)).fetchone()
             return StoredMessage(
                         id=row["id"],
                         jid=row["jid"],
@@ -109,7 +109,7 @@ class ChatDatabase:
     ) -> list[StoredMessage]:
         query = """
             SELECT id, jid, display_name, message_text, timestamp, is_own
-            FROM messages m
+            FROM messages
             WHERE jid = ?
             ORDER BY timestamp ASC
         """
