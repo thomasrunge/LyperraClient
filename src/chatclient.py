@@ -259,6 +259,7 @@ class ChatClient(ClientXMPP):
             self.connect()
 
     async def stop(self) -> None:
+        self.cancel_connection_attempt()
         self._archive_stopping = True
         try:
             task = self._archive_sync_task

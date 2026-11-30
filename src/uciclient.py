@@ -280,6 +280,7 @@ class UciClient(ClientXMPP):
 
     def stop(self) -> None:
         self._stopping = True
+        self.cancel_connection_attempt()
 
         async def _stop():
             try:
@@ -381,6 +382,8 @@ class UciClient(ClientXMPP):
             self._emit_log("SESSION", "taken over by another LyperraClient")
             self.connection_reset.emit()
         self._emit_log("DISCONNECTED", str(event))
+        if self._stopping:
+            return
         self.server_disconnected.emit(event)
 
     async def rpc_call(self, method: str, *params, timeout: float = 30.0) -> Any:
