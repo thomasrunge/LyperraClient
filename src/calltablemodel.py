@@ -96,13 +96,6 @@ class CallTableModel(QtCore.QAbstractTableModel):
                 key = entry.direction.value+entry.result.value
                 return self.icon_mapping.get(key, None)
 
-        if role == Qt.ItemDataRole.ToolTipRole:
-            entry = self.calllist.entries[index.row()]
-            if index.column() == 0:
-                return pformat(entry)
-            if index.column() == 2:
-                return f"{entry.direction.value}-{entry.result.value}"
-
         if role == Qt.ItemDataRole.UserRole:
             return self.calllist.entries[index.row()]
 

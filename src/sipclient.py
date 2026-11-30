@@ -102,14 +102,21 @@ class SipCall(pj.Call):
             ci = self.getInfo()
         except pj.Error:
             return
+
         for mi in ci.media:
             if mi.type == pj.PJMEDIA_TYPE_AUDIO and mi.status == pj.PJSUA_CALL_MEDIA_ACTIVE:
                 try:
+                    mgr = pj.Endpoint.instance().audDevManager()
+                    cap = mgr.getCaptureDevMedia()
                     am = self.getAudioMedia(mi.index)
-                    am.adjustTxLevel(0.0 if muted else 1.0)
+                    if muted:
+                        cap.stopTransmit(am)
+                    else:
+                        cap.startTransmit(am)
                     self.muted = muted
                 except pj.Error as ex:
                     self.signals.log.emit("SIP", f"mute failed: {ex}")
+
         self.signals.log.emit("SIP", f"{'MUTE' if muted else 'UNMUTE'} Call {self.getId()}")
 
     def onCallState(self, prm):
@@ -133,7 +140,8 @@ class SipCall(pj.Call):
                 if is_active_call:
                     am = self.getAudioMedia(mi.index)
                     am.startTransmit(ep.audDevManager().getPlaybackDevMedia())
-                    ep.audDevManager().getCaptureDevMedia().startTransmit(am)
+                    if not self.muted:
+                        ep.audDevManager().getCaptureDevMedia().startTransmit(am)
                     connected = True
             elif mi.status in (pj.PJSUA_CALL_MEDIA_LOCAL_HOLD, pj.PJSUA_CALL_MEDIA_REMOTE_HOLD):
                 held = True
@@ -169,7 +177,8 @@ class SipCall(pj.Call):
             if mi.type == pj.PJMEDIA_TYPE_AUDIO and mi.status == pj.PJSUA_CALL_MEDIA_ACTIVE:
                 am = self.getAudioMedia(mi.index)
                 am.startTransmit(ep.audDevManager().getPlaybackDevMedia())
-                ep.audDevManager().getCaptureDevMedia().startTransmit(am)
+                if not self.muted:
+                    ep.audDevManager().getCaptureDevMedia().startTransmit(am)
 
     def hold(self) -> None:
         if self.on_hold:

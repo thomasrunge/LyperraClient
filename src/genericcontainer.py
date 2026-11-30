@@ -62,6 +62,9 @@ class GenericContainerWidget(QScrollArea):
             if self._selected_id == item_id:
                 self._selected_id = None
 
+    def get_widgets(self) -> dict[str, QWidget]:
+        return self._widgets
+
     def get_widget(self, item_id: str) -> QWidget | None:
         return self._widgets.get(item_id)
 

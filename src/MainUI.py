@@ -19,9 +19,10 @@ from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QApplication,
     QCheckBox, QComboBox, QDialogButtonBox, QFormLayout,
     QFrame, QGridLayout, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QListView, QListWidget,
-    QListWidgetItem, QMainWindow, QPushButton, QScrollArea,
-    QSizePolicy, QSpacerItem, QSplitter, QTableView,
-    QTextEdit, QToolButton, QVBoxLayout, QWidget)
+    QListWidgetItem, QMainWindow, QPlainTextEdit, QPushButton,
+    QScrollArea, QSizePolicy, QSpacerItem, QSplitter,
+    QTableView, QTextEdit, QToolButton, QVBoxLayout,
+    QWidget)
 
 from animatedstackedwidget import AnimatedStackedWidget
 from avatartoolbutton import AvatarToolButton
@@ -36,9 +37,9 @@ class Ui_LyperraClient(object):
     def setupUi(self, LyperraClient):
         if not LyperraClient.objectName():
             LyperraClient.setObjectName(u"LyperraClient")
-        LyperraClient.resize(817, 884)
+        LyperraClient.resize(817, 897)
         icon = QIcon()
-        icon.addFile(u":/SF/lyperra.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
+        icon.addFile(u":/SF/lyperra.ico", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
         LyperraClient.setWindowIcon(icon)
         self.centralwidget = QWidget(LyperraClient)
         self.centralwidget.setObjectName(u"centralwidget")
@@ -169,7 +170,9 @@ class Ui_LyperraClient(object):
         self.toolButton_about.setObjectName(u"toolButton_about")
         sizePolicy.setHeightForWidth(self.toolButton_about.sizePolicy().hasHeightForWidth())
         self.toolButton_about.setSizePolicy(sizePolicy)
-        self.toolButton_about.setIcon(icon)
+        icon8 = QIcon()
+        icon8.addFile(u":/SF/lyperra.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
+        self.toolButton_about.setIcon(icon8)
         self.toolButton_about.setIconSize(QSize(32, 32))
         self.toolButton_about.setCheckable(True)
         self.toolButton_about.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
@@ -182,10 +185,11 @@ class Ui_LyperraClient(object):
         self.verticalLayout.addItem(self.verticalSpacer)
 
         self.horizontalLayout_battery = QHBoxLayout()
+        self.horizontalLayout_battery.setSpacing(0)
         self.horizontalLayout_battery.setObjectName(u"horizontalLayout_battery")
         self.label_battery_headset = QLabel(self.centralwidget)
         self.label_battery_headset.setObjectName(u"label_battery_headset")
-        self.label_battery_headset.setMaximumSize(QSize(24, 24))
+        self.label_battery_headset.setMaximumSize(QSize(32, 32))
         self.label_battery_headset.setPixmap(QPixmap(u":/SF/headphones_battery.svg"))
         self.label_battery_headset.setScaledContents(True)
         self.label_battery_headset.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -194,7 +198,7 @@ class Ui_LyperraClient(object):
 
         self.label_battery_charging = QLabel(self.centralwidget)
         self.label_battery_charging.setObjectName(u"label_battery_charging")
-        self.label_battery_charging.setMaximumSize(QSize(24, 24))
+        self.label_battery_charging.setMaximumSize(QSize(16, 16))
         self.label_battery_charging.setPixmap(QPixmap(u":/SF/electric_bolt.svg"))
         self.label_battery_charging.setScaledContents(True)
         self.label_battery_charging.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -210,14 +214,14 @@ class Ui_LyperraClient(object):
 
         self.horizontalLayout_battery.addWidget(self.label_battery_alert)
 
-
-        self.verticalLayout.addLayout(self.horizontalLayout_battery)
-
         self.label_battery_percent = QLabel(self.centralwidget)
         self.label_battery_percent.setObjectName(u"label_battery_percent")
         self.label_battery_percent.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        self.verticalLayout.addWidget(self.label_battery_percent)
+        self.horizontalLayout_battery.addWidget(self.label_battery_percent)
+
+
+        self.verticalLayout.addLayout(self.horizontalLayout_battery)
 
 
         self.horizontalLayout.addLayout(self.verticalLayout)
@@ -234,9 +238,9 @@ class Ui_LyperraClient(object):
 
         self.toolButton_rufliste = QToolButton(self.centralwidget)
         self.toolButton_rufliste.setObjectName(u"toolButton_rufliste")
-        icon8 = QIcon()
-        icon8.addFile(u":/SF/phone_forward.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
-        self.toolButton_rufliste.setIcon(icon8)
+        icon9 = QIcon()
+        icon9.addFile(u":/SF/phone_forward.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
+        self.toolButton_rufliste.setIcon(icon9)
         self.toolButton_rufliste.setIconSize(QSize(32, 32))
         self.toolButton_rufliste.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.toolButton_rufliste.setArrowType(Qt.ArrowType.NoArrow)
@@ -265,9 +269,9 @@ class Ui_LyperraClient(object):
         self.toolButton_hoehrer_auflegen = QToolButton(self.centralwidget)
         self.toolButton_hoehrer_auflegen.setObjectName(u"toolButton_hoehrer_auflegen")
         self.toolButton_hoehrer_auflegen.setEnabled(False)
-        icon9 = QIcon()
-        icon9.addFile(u":/SF/call_end.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
-        self.toolButton_hoehrer_auflegen.setIcon(icon9)
+        icon10 = QIcon()
+        icon10.addFile(u":/SF/call_end.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
+        self.toolButton_hoehrer_auflegen.setIcon(icon10)
         self.toolButton_hoehrer_auflegen.setIconSize(QSize(32, 32))
 
         self.horizontalLayout_5.addWidget(self.toolButton_hoehrer_auflegen)
@@ -275,9 +279,9 @@ class Ui_LyperraClient(object):
         self.toolButton_hoehrer_abnehmen = QToolButton(self.centralwidget)
         self.toolButton_hoehrer_abnehmen.setObjectName(u"toolButton_hoehrer_abnehmen")
         self.toolButton_hoehrer_abnehmen.setEnabled(False)
-        icon10 = QIcon()
-        icon10.addFile(u":/SF/call_green.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
-        self.toolButton_hoehrer_abnehmen.setIcon(icon10)
+        icon11 = QIcon()
+        icon11.addFile(u":/SF/call_green.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
+        self.toolButton_hoehrer_abnehmen.setIcon(icon11)
         self.toolButton_hoehrer_abnehmen.setIconSize(QSize(32, 32))
 
         self.horizontalLayout_5.addWidget(self.toolButton_hoehrer_abnehmen)
@@ -445,7 +449,7 @@ class Ui_LyperraClient(object):
         self.scrollArea_aktive_telefonate.setWidgetResizable(True)
         self.scrollAreaWidgetContents_aktive_telefonate = QWidget()
         self.scrollAreaWidgetContents_aktive_telefonate.setObjectName(u"scrollAreaWidgetContents_aktive_telefonate")
-        self.scrollAreaWidgetContents_aktive_telefonate.setGeometry(QRect(0, 0, 96, 26))
+        self.scrollAreaWidgetContents_aktive_telefonate.setGeometry(QRect(0, 0, 677, 803))
         self.verticalLayout_18 = QVBoxLayout(self.scrollAreaWidgetContents_aktive_telefonate)
         self.verticalLayout_18.setSpacing(6)
         self.verticalLayout_18.setObjectName(u"verticalLayout_18")
@@ -485,7 +489,7 @@ class Ui_LyperraClient(object):
         self.scrollArea_favoriten_anrufe.setWidgetResizable(True)
         self.scrollAreaWidgetContents_favoriten_anrufe = QWidget()
         self.scrollAreaWidgetContents_favoriten_anrufe.setObjectName(u"scrollAreaWidgetContents_favoriten_anrufe")
-        self.scrollAreaWidgetContents_favoriten_anrufe.setGeometry(QRect(0, 0, 96, 26))
+        self.scrollAreaWidgetContents_favoriten_anrufe.setGeometry(QRect(0, 0, 137, 375))
         self.verticalLayout_19 = QVBoxLayout(self.scrollAreaWidgetContents_favoriten_anrufe)
         self.verticalLayout_19.setObjectName(u"verticalLayout_19")
         self.verticalSpacer_6 = QSpacerItem(20, 250, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
@@ -513,7 +517,7 @@ class Ui_LyperraClient(object):
         self.scrollArea_favoriten_funktionstasten.setWidgetResizable(True)
         self.scrollAreaWidgetContents_favoriten_funktionstasten = QWidget()
         self.scrollAreaWidgetContents_favoriten_funktionstasten.setObjectName(u"scrollAreaWidgetContents_favoriten_funktionstasten")
-        self.scrollAreaWidgetContents_favoriten_funktionstasten.setGeometry(QRect(0, 0, 96, 26))
+        self.scrollAreaWidgetContents_favoriten_funktionstasten.setGeometry(QRect(0, 0, 137, 373))
         self.verticalLayout_20 = QVBoxLayout(self.scrollAreaWidgetContents_favoriten_funktionstasten)
         self.verticalLayout_20.setObjectName(u"verticalLayout_20")
         self.verticalSpacer_7 = QSpacerItem(20, 249, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
@@ -602,9 +606,9 @@ class Ui_LyperraClient(object):
         self.toolButton_rueckruf.setObjectName(u"toolButton_rueckruf")
         self.toolButton_rueckruf.setEnabled(False)
         self.toolButton_rueckruf.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        icon11 = QIcon()
-        icon11.addFile(u":/SF/call.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
-        self.toolButton_rueckruf.setIcon(icon11)
+        icon12 = QIcon()
+        icon12.addFile(u":/SF/call.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
+        self.toolButton_rueckruf.setIcon(icon12)
         self.toolButton_rueckruf.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
 
         self.horizontalLayout_15.addWidget(self.toolButton_rueckruf)
@@ -652,8 +656,8 @@ class Ui_LyperraClient(object):
 
         self.toolButton_chat_hinzu = QToolButton(self.layoutWidget2)
         self.toolButton_chat_hinzu.setObjectName(u"toolButton_chat_hinzu")
-        icon12 = QIcon(QIcon.fromTheme(u"list-add"))
-        self.toolButton_chat_hinzu.setIcon(icon12)
+        icon13 = QIcon(QIcon.fromTheme(u"list-add"))
+        self.toolButton_chat_hinzu.setIcon(icon13)
 
         self.horizontalLayout_8.addWidget(self.toolButton_chat_hinzu)
 
@@ -665,7 +669,7 @@ class Ui_LyperraClient(object):
         self.container_favoriten_chat.setWidgetResizable(True)
         self.scrollArea_favoriten_chat_child = QWidget()
         self.scrollArea_favoriten_chat_child.setObjectName(u"scrollArea_favoriten_chat_child")
-        self.scrollArea_favoriten_chat_child.setGeometry(QRect(0, 0, 96, 26))
+        self.scrollArea_favoriten_chat_child.setGeometry(QRect(0, 0, 98, 28))
         self.verticalLayout_17 = QVBoxLayout(self.scrollArea_favoriten_chat_child)
         self.verticalLayout_17.setObjectName(u"verticalLayout_17")
         self.verticalSpacer_5 = QSpacerItem(20, 40, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
@@ -795,9 +799,9 @@ class Ui_LyperraClient(object):
         self.toolButton_kontakt_del = QToolButton(self.verticalLayoutWidget)
         self.toolButton_kontakt_del.setObjectName(u"toolButton_kontakt_del")
         self.toolButton_kontakt_del.setEnabled(False)
-        icon13 = QIcon()
-        icon13.addFile(u":/SF/person_remove.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
-        self.toolButton_kontakt_del.setIcon(icon13)
+        icon14 = QIcon()
+        icon14.addFile(u":/SF/person_remove.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
+        self.toolButton_kontakt_del.setIcon(icon14)
 
         self.horizontalLayout_3.addWidget(self.toolButton_kontakt_del)
 
@@ -807,9 +811,9 @@ class Ui_LyperraClient(object):
 
         self.toolButton_kontakt_add = QToolButton(self.verticalLayoutWidget)
         self.toolButton_kontakt_add.setObjectName(u"toolButton_kontakt_add")
-        icon14 = QIcon()
-        icon14.addFile(u":/SF/person_add.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
-        self.toolButton_kontakt_add.setIcon(icon14)
+        icon15 = QIcon()
+        icon15.addFile(u":/SF/person_add.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
+        self.toolButton_kontakt_add.setIcon(icon15)
 
         self.horizontalLayout_3.addWidget(self.toolButton_kontakt_add)
 
@@ -821,7 +825,7 @@ class Ui_LyperraClient(object):
         self.scrollArea.setWidgetResizable(True)
         self.scrollAreaWidgetContents = QWidget()
         self.scrollAreaWidgetContents.setObjectName(u"scrollAreaWidgetContents")
-        self.scrollAreaWidgetContents.setGeometry(QRect(0, 0, 184, 602))
+        self.scrollAreaWidgetContents.setGeometry(QRect(0, 0, 202, 590))
         self.formLayout_2 = QFormLayout(self.scrollAreaWidgetContents)
         self.formLayout_2.setObjectName(u"formLayout_2")
         self.label_14 = QLabel(self.scrollAreaWidgetContents)
@@ -1029,10 +1033,12 @@ class Ui_LyperraClient(object):
         self.page_log.setObjectName(u"page_log")
         self.verticalLayout_8 = QVBoxLayout(self.page_log)
         self.verticalLayout_8.setObjectName(u"verticalLayout_8")
-        self.textEdit_log = QTextEdit(self.page_log)
+        self.textEdit_log = QPlainTextEdit(self.page_log)
         self.textEdit_log.setObjectName(u"textEdit_log")
+        self.textEdit_log.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         self.textEdit_log.setReadOnly(True)
         self.textEdit_log.setTabStopDistance(40.000000000000000)
+        self.textEdit_log.setMaximumBlockCount(5000)
 
         self.verticalLayout_8.addWidget(self.textEdit_log)
 
@@ -1044,16 +1050,16 @@ class Ui_LyperraClient(object):
 
         self.pushButton_log_trenner = QPushButton(self.page_log)
         self.pushButton_log_trenner.setObjectName(u"pushButton_log_trenner")
-        icon15 = QIcon(QIcon.fromTheme(u"format-indent-more"))
-        self.pushButton_log_trenner.setIcon(icon15)
+        icon16 = QIcon(QIcon.fromTheme(u"format-indent-more"))
+        self.pushButton_log_trenner.setIcon(icon16)
 
         self.horizontalLayout_11.addWidget(self.pushButton_log_trenner)
 
         self.pushButton_log_clear = QPushButton(self.page_log)
         self.pushButton_log_clear.setObjectName(u"pushButton_log_clear")
-        icon16 = QIcon()
-        icon16.addFile(u":/SF/delete.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
-        self.pushButton_log_clear.setIcon(icon16)
+        icon17 = QIcon()
+        icon17.addFile(u":/SF/delete.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
+        self.pushButton_log_clear.setIcon(icon17)
 
         self.horizontalLayout_11.addWidget(self.pushButton_log_clear)
 
@@ -1095,7 +1101,7 @@ class Ui_LyperraClient(object):
         sizePolicy1.setVerticalStretch(0)
         sizePolicy1.setHeightForWidth(self.pushButton_avatar_loeschen.sizePolicy().hasHeightForWidth())
         self.pushButton_avatar_loeschen.setSizePolicy(sizePolicy1)
-        self.pushButton_avatar_loeschen.setIcon(icon16)
+        self.pushButton_avatar_loeschen.setIcon(icon17)
         self.pushButton_avatar_loeschen.setIconSize(QSize(16, 16))
 
         self.horizontalLayout_7.addWidget(self.pushButton_avatar_loeschen)
@@ -1240,9 +1246,9 @@ class Ui_LyperraClient(object):
 
         self.toolButton_audio_ringtone = QToolButton(self.page_einstellungen)
         self.toolButton_audio_ringtone.setObjectName(u"toolButton_audio_ringtone")
-        icon17 = QIcon()
-        icon17.addFile(u":/SF/play_circle.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
-        self.toolButton_audio_ringtone.setIcon(icon17)
+        icon18 = QIcon()
+        icon18.addFile(u":/SF/play_circle.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
+        self.toolButton_audio_ringtone.setIcon(icon18)
 
         self.gridLayout_4.addWidget(self.toolButton_audio_ringtone, 4, 2, 1, 1)
 
@@ -1254,7 +1260,7 @@ class Ui_LyperraClient(object):
 
         self.toolButton_audio_out = QToolButton(self.page_einstellungen)
         self.toolButton_audio_out.setObjectName(u"toolButton_audio_out")
-        self.toolButton_audio_out.setIcon(icon17)
+        self.toolButton_audio_out.setIcon(icon18)
 
         self.gridLayout_4.addWidget(self.toolButton_audio_out, 1, 2, 1, 1)
 
@@ -1282,7 +1288,7 @@ class Ui_LyperraClient(object):
 
         self.toolButton_audio_ring = QToolButton(self.page_einstellungen)
         self.toolButton_audio_ring.setObjectName(u"toolButton_audio_ring")
-        self.toolButton_audio_ring.setIcon(icon17)
+        self.toolButton_audio_ring.setIcon(icon18)
 
         self.gridLayout_4.addWidget(self.toolButton_audio_ring, 3, 2, 1, 1)
 
@@ -1294,7 +1300,7 @@ class Ui_LyperraClient(object):
 
         self.toolButton_audio_chattone = QToolButton(self.page_einstellungen)
         self.toolButton_audio_chattone.setObjectName(u"toolButton_audio_chattone")
-        self.toolButton_audio_chattone.setIcon(icon17)
+        self.toolButton_audio_chattone.setIcon(icon18)
 
         self.gridLayout_4.addWidget(self.toolButton_audio_chattone, 5, 2, 1, 1)
 
@@ -1431,7 +1437,7 @@ class Ui_LyperraClient(object):
 
         self.retranslateUi(LyperraClient)
 
-        self.stackedWidget.setCurrentIndex(6)
+        self.stackedWidget.setCurrentIndex(2)
 
 
         QMetaObject.connectSlotsByName(LyperraClient)
@@ -1546,15 +1552,6 @@ class Ui_LyperraClient(object):
         self.toolButton_kontakt_url.setText(QCoreApplication.translate("LyperraClient", u"URL", None))
         self.label_31.setText(QCoreApplication.translate("LyperraClient", u"Kommentar", None))
         self.label_32.setText(QCoreApplication.translate("LyperraClient", u"Kommentar", None))
-        self.textEdit_log.setMarkdown("")
-        self.textEdit_log.setHtml(QCoreApplication.translate("LyperraClient", u"<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.0//EN\" \"http://www.w3.org/TR/REC-html40/strict.dtd\">\n"
-"<html><head><meta name=\"qrichtext\" content=\"1\" /><meta charset=\"utf-8\" /><style type=\"text/css\">\n"
-"p, li { white-space: pre-wrap; }\n"
-"hr { height: 1px; border-width: 0; }\n"
-"li.unchecked::marker { content: \"\\2610\"; }\n"
-"li.checked::marker { content: \"\\2612\"; }\n"
-"</style></head><body style=\" font-family:'Segoe UI'; font-size:9pt; font-weight:400; font-style:normal;\">\n"
-"<p style=\"-qt-paragraph-type:empty; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;\"><br /></p></body></html>", None))
         self.pushButton_log_trenner.setText(QCoreApplication.translate("LyperraClient", u"Trenner einf\u00fcgen", None))
         self.pushButton_log_clear.setText(QCoreApplication.translate("LyperraClient", u"L\u00f6schen", None))
         self.label_4.setText(QCoreApplication.translate("LyperraClient", u"Avatar", None))
@@ -1584,7 +1581,7 @@ class Ui_LyperraClient(object):
         self.toolButton_audio_chattone.setText("")
         self.label_35.setText(QCoreApplication.translate("LyperraClient", u"Visuell", None))
         self.checkBox_animation.setText(QCoreApplication.translate("LyperraClient", u"Animationen", None))
-        self.label_autoaway.setText(QCoreApplication.translate("LyperraClient", u"Auto-Abwesend (Abschalten mit \"0\", NUR WINDOWS!)", None))
+        self.label_autoaway.setText(QCoreApplication.translate("LyperraClient", u"Auto-Abwesend (Abschalten mit \"0\", nur Windows oder X11 mit xprintidle installiert!)", None))
         self.label_36.setText(QCoreApplication.translate("LyperraClient", u"Minuten:", None))
         self.label_37.setText(QCoreApplication.translate("LyperraClient", u"Nachricht:", None))
         self.toolButton_aboutqt.setText(QCoreApplication.translate("LyperraClient", u"\u00dcber QT...", None))

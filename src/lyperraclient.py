@@ -6,6 +6,7 @@ import asyncio
 import os
 import logging
 from pathlib import Path
+from datetime import timezone
 import pjsua2 as pj
 import platform
 import qasync
@@ -13,16 +14,17 @@ from requests import __version__ as requestsversion
 from slixmpp import __version__ as slixmppversion
 from pydantic import __version__ as pydanticversion
 import sys
-import uuid
+import time
+import traceback
 
 import MainUI
 from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtMultimedia import QMediaDevices
-from PySide6.QtWidgets import QApplication, QWidget, QListWidgetItem, QFileDialog, QDialog, QMenu, QMessageBox
+from PySide6.QtWidgets import QApplication, QListWidgetItem, QFileDialog, QDialog, QMenu, QMessageBox
 
-from idlewatcher import WindowsIdleWatcher
-from restclient import RestClient
+from idlewatcher import IdleWatcher
 from uciclient import UciClient, CallPresets, Period
+from chatclient import ChatClient
 from sipclient import SipClient, SipCall
 from tones import ToneManager, ToneType
 from logindialog import LoginDialog
@@ -31,19 +33,20 @@ from lcheckbox import LCheckBox
 from functionkeywidget import FunctionKeyWidget
 from addressbooktablemodel import AddressBookTableModel
 from calltablemodel import CallTableModel
-from chatwidget import ChatWidget
 from headsetmanager import HeadsetManager, HID_MODE_STD
 from lbuttondelegate import LButtonDelegate
 from twolinedelegate import TwoLineDelegate
-from chatmodel import LMessageModel, LMessageDelegate
+from chatmodel import LMessageDelegate
 from chatdatabase import ChatDatabase
 from contactcompleter import ContactLineEditCompleter
+from chatmanager import ChatManager
+from contactmanager import ContactManager
 from activecalls import CallManager
 from uci_types import *
-from rest_types import *
-from restclient import AddressBook
-from settings import LyperraSettings
-from utils import LICENSE, keyring_available
+from restclient import AddressBook, RestClient
+from settings import KeyringStatus, LyperraSettings
+from oauthlogin import register_scheme
+from utils import LICENSE
 
 
 VERSION = "0.1"
@@ -71,14 +74,17 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
 
         self.activecallmanager: CallManager | None = None
         self.uci_client: UciClient | None = None
+        self.chat_client: ChatClient | None = None
         self.rest_client: RestClient | None = None
+        self._rest_login_task: asyncio.Task | None = None
         self.sip_client: SipClient | None = None
         self.tone_manager = ToneManager()
         self.chattone: Path | None = None
         self.chattoneaktiv: bool = False
+        self.presence_show: str | None = None
+        self.presence_status: str = ""
 
         self._redirect_checkboxes: dict[str, LCheckBox] = {}
-        self._chat_models: dict[str, LMessageModel] = {}
         self._selected_call: CallListEntry | None = None
 
         self._splitters = (
@@ -127,6 +133,8 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         self.stackedWidget.currentChanged.connect(self._on_stacked_changed)
         self.stackedWidget.setActive(self.settings.animation)
         self._stack_shown = []
+        # Kontakte erst nach erfolgreichem REST-Login (OAuth) freigeben
+        self.toolButton_kontakte.setEnabled(False)
 
         v = self.settings.selected_id(self.buttonGroup_kontakte)
         if v is not None:
@@ -154,6 +162,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         self.toolButton_dnd.clicked.connect(self._on_chat_dnd)
         self.toolButton_avatar.clicked.connect(self._on_avatar_clicked)
         self.pushButton_avatar_loeschen.clicked.connect(self._on_avatar_clear)
+        self.lineEdit_abwesenheitsgrund.editingFinished.connect(self._on_chat_availability)
         self.buttonBox_einstellungen.button(
             self.buttonBox_einstellungen.StandardButton.Save
         ).clicked.connect(self._save_preferences)
@@ -163,12 +172,6 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         self.comboBox_primaeres_telefon.currentTextChanged.connect(self._on_primary_phone)
         self.pushButton_log_trenner.clicked.connect(self._on_log_trenner)
         self.pushButton_log_clear.clicked.connect(self._on_log_clear)
-
-        self.toolButton_kontakt_add.clicked.connect(self._on_contact_add)
-        self.toolButton_kontakt_del.clicked.connect(self._on_contact_del)
-        self.buttonBox_kontakt.button(
-            QtWidgets.QDialogButtonBox.StandardButton.Save
-        ).clicked.connect(self._on_contact_save)
 
         self.calltablemodel = CallTableModel()
         delegate = TwoLineDelegate()
@@ -186,11 +189,12 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         delegate = LButtonDelegate(parent=self.tableView_kontakte)
         self.tableView_kontakte.setItemDelegateForColumn(3, delegate)
         delegate.buttonClicked.connect(self._on_telephone_clicked)
-        self.tableView_kontakte.selectionModel().selectionChanged.connect(self._on_contact_clicked)
+        self.contact_manager = ContactManager(self, lambda: self.rest_client, parent=self)
+        self.contact_manager.log.connect(self.on_log)
+        self.contact_manager.contacts_changed.connect(self._on_update_address_list)
 
         delegate = LMessageDelegate(parent=self.listView_chat)
         self.listView_chat.setItemDelegateForColumn(0, delegate)
-        self.container_favoriten_chat.item_selected.connect(self._on_chat_selected)
 
         for w in (self.toolButton_kontakt_rufnummer, self.toolButton_kontakt_nummer_mobil,
                   self.toolButton_kontakt_nummer_privat, self.toolButton_kontakt_url,
@@ -198,7 +202,6 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
             w.ltriggered.connect(self._on_com_clicked)
 
         self.lineEdit_anruf.returnPressed.connect(self._start_call)
-        self.lineEdit_chat.returnPressed.connect(self._send_chat_message)
         self.redial_menu = QMenu(self.toolButton_rufliste)
         self.toolButton_rufliste.setMenu(self.redial_menu)
         self.redial_menu.aboutToShow.connect(self._create_redial_menu)
@@ -212,8 +215,22 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         )
         data_dir = Path(locations[0])
         data_dir.mkdir(parents=True, exist_ok=True)
-        self.chatdb = ChatDatabase(data_dir / "chat_history.sqlite3", self.on_log)
+        db_path = data_dir / "chat_history.sqlite3"
+        self.chatdb = ChatDatabase(db_path, self.settings.chat_db_key, on_log=self.on_log)
+        self.chat_manager = ChatManager(
+            self.container_favoriten_chat,
+            self.listView_chat,
+            self.lineEdit_chat,
+            self.chatdb,
+            parent=self,
+        )
+        self.chat_manager.log.connect(self.on_log)
+        self.chat_manager.send_requested.connect(self._on_chat_send_requested)
+        self.chat_manager.incoming_message.connect(self._on_chat_incoming_notification)
         self.pushButton_import_chat.clicked.connect(self._on_import_chat_clicked)
+        if not self.chatdb.is_available:
+            self.pushButton_import_chat.setEnabled(False)
+            self.pushButton_import_chat.setToolTip("Chat-DB nicht verfügbar.")
         self.lineEdit_chat_secretkey.setText(os.environ.get("CHAT_HISTORY_KEY", ""))
         self.checkBox_animation.checkStateChanged.connect(self._on_animation_check_state_changed)
 
@@ -269,19 +286,46 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         self._media_devices.audioInputsChanged.connect(self._audio_change_timer.start)
         self._media_devices.audioOutputsChanged.connect(self._audio_change_timer.start)
 
-        if sys.platform == "win32":
-            self._idle_watcher = WindowsIdleWatcher(
-                idle_threshold_seconds=300,
-                check_interval_ms=5000,
-                parent=self
-            )
+        self._idle_watcher = IdleWatcher(
+            idle_threshold_seconds=300,
+            check_interval_ms=5000,
+            parent=self
+        )
+        if self._idle_watcher.is_supported_platform():
             self._idle_watcher.idle_changed.connect(self._on_user_idle_changed)
             self._idle_watcher.start()
+        else:
+            self._idle_watcher = None
+            self.on_log("IDLE_WATCHER", "Idle watcher is not available on this platform")
 
         self._connecting = False
+        self._next_connect_at = 0.0
+        self._reconnect_delay = 5.0
+        self._session_taken_over = False
+        self._takeover_dialog: QMessageBox | None = None
         self._timer = QtCore.QTimer()
         self._timer.timeout.connect(self._on_tick)
         self._timer.start(1000)
+        QtCore.QTimer.singleShot(0, self._show_keyring_warning)
+
+    def _show_keyring_warning(self) -> None:
+        status = self.settings.keyring_status
+        if status == KeyringStatus.AVAILABLE:
+            return
+        if status == KeyringStatus.NO_BACKEND:
+            text = ("Auf diesem System ist kein Schlüsselspeicher verfügbar.\n\n"
+                    "Passwort, REST-Anmeldung und Chatverlauf werden nicht gespeichert. "
+                    "Das Passwort wird bei jedem Start abgefragt.")
+        else:
+            text = ("Der Schlüsselspeicher ist gesperrt oder nicht erreichbar.\n\n"
+                    "Passwort, REST-Anmeldung und Chatverlauf werden in dieser Sitzung nicht gespeichert. "
+                    "Entsperre den Schlüsselspeicher und starte Lyperra neu.")
+        self.on_log("KEYRING", text.replace("\n\n", " "))
+        dialog = QMessageBox(QMessageBox.Icon.Warning, "Schlüsselspeicher", text,
+                             QMessageBox.StandardButton.Ok, self)
+        dialog.setWindowModality(QtCore.Qt.WindowModality.NonModal)
+        dialog.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.show()
 
     def _ts(self) -> str:
         return datetime.now().strftime("%H:%M:%S.%f")[:-3]
@@ -314,7 +358,6 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         self.comboBox_audio_chattone.currentIndexChanged.connect(self._on_audio_chattone_changed)
 
     def _connect_headset(self, reconnect: bool = False) -> bool:
-        # Anzeige und Tooltip aktualisiert _on_headset_connection
         return self.headset.reconnect() if reconnect else self.headset.connect_device()
 
     def _retry_headset_connection(self):
@@ -359,28 +402,31 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
     def on_connected(self):
         self.on_log("START", "CONNECTED!")
 
-    def on_disconnected(self, event):
+    def _schedule_reconnect(self):
         self._connecting = False
+        self._next_connect_at = time.monotonic() + self._reconnect_delay
+        self._reconnect_delay = min(self._reconnect_delay * 2, 300.0)
+
+    def on_disconnected(self, event):
+        self._schedule_reconnect()
         self.on_log("ENDE", "Connection LOST!!")
 
     def on_ready(self):
         self._connecting = False
+        self._reconnect_delay = 5.0
+        self._next_connect_at = 0.0
         self.on_log("START", "Ready!")
-
-        for jid in sorted(self.uci_client.client_roster.keys()):
-            item = self.uci_client.client_roster[jid]
-            self.on_log("ROSTER", f"{item['name']}: {jid}")
-            self.comboBox_kollegenliste.addItem(item["name"], jid)
 
         async def _get_username():
             username = await self.uci_client.get_username()
             self.on_log("USERNAME", username)
-            nachname, vorname = username.split(", ")
+            # Starface liefert "Nachname, Vorname"; ohne Komma steht alles im Nachnamen
+            nachname, _, vorname = (username or "").partition(", ")
             phone_numbers = await self.uci_client.get_available_display_numbers()
             for pn in phone_numbers:
                 self.on_log("PHONE", str(pn))
                 if pn.id and not pn.groupId:
-                    username = f"{vorname}\n{nachname}\n{pn.number}"
+                    username = "\n".join(t for t in (vorname, nachname, pn.number) if t)
                     self.lineEdit_aktuelle_nummer.setText(pn.number)
             self.lineEdit_vorname.setText(vorname)
             self.lineEdit_nachname.setText(nachname)
@@ -394,7 +440,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
             asyncio.ensure_future(self._try_register_soft_phone())
 
     def on_error(self, msg: str):
-        self._connecting = False
+        self._schedule_reconnect()
         self.on_log("ERROR", msg)
 
     def on_phones_changed(self, phones: list[str]):
@@ -417,7 +463,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         async def _update_function_keys(keys: list[FunctionKey]):
             favoriten_liste: dict[int, FunctionKeyWidget] = {}
             ftasten_liste: dict[int, FunctionKeyWidget] = {}
-            max_name_len = max(len(key.name) for key in keys)
+            max_name_len = max((len(key.name or "") for key in keys), default=0)
             for key in sorted(keys, key=lambda x: x.position):
                 self.on_log("FUNCKEYS", self._format_funckey(key, max_name_len))
                 if key.state == FunctionKeyState.INVALID:
@@ -481,7 +527,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         self.on_log("NEW_CALL_LIST_ENTRY", str(call_list_entry))
         self._on_update_call_list()
 
-    def on_user_state(self, state: UserState):
+    def on_user_state(self, state: UserState, itsme: bool = False):
         pixmap = None
         if state.avatarHash:
             p = self.uci_client.get_avatar_path(state.avatarHash)
@@ -490,22 +536,25 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
                 if not pixmap.load(str(p)):
                     pixmap = None
                     self.on_log("IMAGE", f"Couldn't fetch avatar image: {p}")
-        self.toolButton_avatar.set_avatar_pixmap(pixmap)
-        self.toolButton_memyselfandi.set_avatar_pixmap(pixmap)
-        self.toolButton_memyselfandi.set_telefony_state(state.telephonyState)
-        self.toolButton_memyselfandi.set_chat_state(state.chatPresence)
-        self.toolButton_memyselfandi.set_do_not_disturb(state.doNotDisturbSetting)
-        self.toolButton_memyselfandi.setToolTip(state.chatPresenceMessage)
-        self.checkBox_dnd.setChecked(state.doNotDisturbSetting)
-        if state.chatPresence == ChatPresence.AVAILABLE:
-            self.toolButton_verfuegbar.setChecked(True)
-        if state.chatPresence == ChatPresence.DO_NOT_DISTURB:
-            self.toolButton_dnd.setChecked(True)
-        if state.chatPresence == ChatPresence.AWAY:
-            self.toolButton_abwesend.setChecked(True)
-        self.lineEdit_abwesenheitsgrund.setText(state.chatPresenceMessage)
-        self.lineEdit_abwesenheitsgrund.editingFinished.connect(self._on_chat_availability)
-        self.on_log("USERSTATE", f"tel={state.telephonyState.value} chat={state.chatPresence.value} dnd={state.doNotDisturbSetting}   {state.chatPresenceMessage}")
+        if itsme:
+            self.toolButton_avatar.set_avatar_pixmap(pixmap)
+            self.toolButton_memyselfandi.set_avatar_pixmap(pixmap)
+            self.toolButton_memyselfandi.set_telefony_state(state.telephonyState)
+            self.toolButton_memyselfandi.set_chat_state(state.chatPresence)
+            self.toolButton_memyselfandi.set_do_not_disturb(state.doNotDisturbSetting)
+            self.toolButton_memyselfandi.setToolTip(state.chatPresenceMessage)
+            self.checkBox_dnd.setChecked(state.doNotDisturbSetting)
+            if state.chatPresence == ChatPresence.AVAILABLE:
+                self.toolButton_verfuegbar.setChecked(True)
+            if state.chatPresence == ChatPresence.DO_NOT_DISTURB:
+                self.toolButton_dnd.setChecked(True)
+            if state.chatPresence == ChatPresence.AWAY:
+                self.toolButton_abwesend.setChecked(True)
+            self.lineEdit_abwesenheitsgrund.setText(state.chatPresenceMessage)
+
+        self.chat_manager.handle_userstate_change(state)
+
+        self.on_log("USERSTATE", f"Account: {state.accountId} tel={state.telephonyState.value} chat={state.chatPresence.value} dnd={state.doNotDisturbSetting}   {state.chatPresenceMessage}")
 
     def on_conference_state(self, ccall: ConferenceCall) -> None:
         self.activecallmanager.update_conference_data(ccall)
@@ -516,9 +565,10 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         self.comboBox_rufliste_gruppe.addItem("Alle", "")
         self.listWidget_gruppen.clear()
         for gs in group_settings:
-            self.comboBox_rufliste_gruppe.addItem(gs.name)
+            self.comboBox_rufliste_gruppe.addItem(gs.name, gs.id or "")
 
-            gtext = f"{gs.name} (Rufnummern: {",".join([n.number for n in gs.phoneNumbers])})"
+            nummern = ",".join(n.number for n in gs.phoneNumbers or [] if n.number)
+            gtext = f"{gs.name} (Rufnummern: {nummern})"
             lcbw = LCheckBox(gtext, gs.loggedOn, gs)
             lcbw.lcheckStateChanged.connect(self._on_group_state_changed)
             item = QListWidgetItem()
@@ -549,25 +599,45 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
                 self.listWidget_umleitungen.addItem(item)
                 self.listWidget_umleitungen.setItemWidget(item, lcbw)
 
-    def on_chat_message(self, jid: str, text: str | None = None):
-        self.on_log("CHATMESSAGE", f"<{jid}>: {text}")
-
-        if self.chattoneaktiv and self.chattone:
+    def on_chat_message(self, message: XmppMessage):
+        is_new_incoming = self.chat_manager.handle_incoming_message(message)
+        if is_new_incoming and self.chattoneaktiv and self.chattone:
             self.sip_client.play_tone(self.chattone)
 
-        name = self.uci_client.client_roster[jid]['name']
-        if jid not in self._chat_models:
-            messages = self.chatdb.get_messages_for_jid(jid)
-            self._chat_models[jid] = LMessageModel(name, messages)
-            self.chat_add_listwidget(name, jid)
-        if text:
-            message_id = self.chatdb.add_message(jid, text, False, None, name)
-            if message_id:
-                stored_message = self.chatdb.get_message(message_id)
-                self._chat_models[jid].add_message(stored_message)
-                self.toolButton_chat.startBlink(f"Nachricht von {name}")
-                w = self.container_favoriten_chat.get_widget(jid)
-                w.set_last_timestamp(stored_message.timestamp)
+    def on_archived_message(self, message: XmppMessage):
+        self.chat_manager.handle_incoming_message(message, notify=False)
+
+    def _on_archive_sync_finished(self):
+        try:
+            self.chat_manager.load_history_chats()
+            self.on_log("ARCHIVE", "archive sync finished -> chat list refreshed from DB")
+        except Exception as ex:
+            self.on_log("ARCHIVE", f"post-sync chat refresh error: {ex}")
+
+    def on_presence(self, status: XmppStatus):
+        self.chat_manager.handle_presence(status)
+
+    def on_roster_change(self, names: dict[str, str]):
+        self.comboBox_kollegenliste.clear()
+        for jid, name in sorted(names.items(), key=lambda item: item[1].lower()):
+            self.on_log("ROSTER", f"{name} ({jid})")
+            self.comboBox_kollegenliste.addItem(name, jid)
+        self.comboBox_kollegenliste.setEnabled(len(names) > 0)
+
+    def _on_chat_client_connected(self):
+        if not self.chat_client:
+            return
+        if not self.chatdb.is_available:
+            self.on_log("ARCHIVE", "Chat-DB nicht verfügbar, Archiv-Sync übersprungen")
+            return
+        since_ts = self.chatdb.get_last_sync_timestamp()
+        since = since_ts if since_ts > datetime.min.replace(tzinfo=timezone.utc) else None
+        human = since.isoformat() if since else "full history (no start)"
+        self.on_log("ARCHIVE", f"requesting legacy archive sync since {human}")
+        try:
+            self.chat_client.start_archive_sync(since)
+        except Exception as ex:
+            self.on_log("ARCHIVE", f"failed to start archive sync: {ex}")
 
     def on_avatar(self, h: str, path: Path):
         self.on_log("AVATAR", f"{h[:12]}... -> {path.name}")
@@ -590,7 +660,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
 
         in_use = await self.uci_client.is_sip_phone_in_use(soft_phone_id)
         if in_use:
-            self.on_log("SOFTPHONE", f"another softphone is currently in use, logging it off.")
+            self.on_log("SOFTPHONE", "another softphone is currently in use, logging it off.")
 
         try:
             spconfig = await self.uci_client.register_sip_phone(soft_phone_id)
@@ -645,7 +715,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
 
     @staticmethod
     def _match_full_audio_name(name: str, full_names: list[str]) -> str:
-        """Ersetzt den von MME auf 31 Zeichen gekürzten pjsua2-Namen durch den vollständigen Qt-Namen."""
+        # ersetzt den von MME auf 31 Zeichen gekürzten pjsua2-Namen durch den vollständigen Qt-Namen
         if name in full_names:
             return name
         prefix = name.rstrip()
@@ -674,6 +744,21 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         print(f"LY {text}", flush=True)
         self.textEdit_log.appendPlainText(text)
 
+    def on_loop_exception(self, loop: asyncio.AbstractEventLoop, context: dict) -> None:
+        loop.default_exception_handler(context)
+        text = context.get("message") or "Unbehandelte Exception"
+        ex = context.get("exception")
+        if ex is not None:
+            text += f": {ex!r}"
+            frames = traceback.extract_tb(ex.__traceback__)
+            if frames:
+                last = frames[-1]
+                text += f" ({Path(last.filename).name}:{last.lineno} in {last.name})"
+        try:
+            self.on_log("ASYNC", text)
+        except RuntimeError:
+            pass
+
     def _start_uci_client(self, login_id: str, password: str, server: str):
         cache_dir = QtCore.QStandardPaths.standardLocations(
             QtCore.QStandardPaths.StandardLocation.CacheLocation
@@ -686,7 +771,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
             login_id=login_id,
             password=password,
             domain=server,
-            resource=self.__class__.__name__,
+            resource=f"{self.__class__.__name__}-v{VERSION}",
             avatar_dir=cache_pfad,
         )
         self.uci_client.server_connected.connect(self.on_connected)
@@ -703,25 +788,85 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         self.uci_client.conference_state_changed.connect(self.on_conference_state)
         self.uci_client.group_settings_changed.connect(self.on_group_settings)
         self.uci_client.redirect_settings_changed.connect(self.on_redirect_settings)
-        self.uci_client.chat_message_received.connect(self.on_chat_message)
         self.uci_client.avatar_ready.connect(self.on_avatar)
         self.uci_client.soft_phone_registered.connect(self.on_soft_phone_registered)
         self.uci_client.connection_reset.connect(self.on_connection_reset)
         self.uci_client.log.connect(self.on_log)
         self.uci_client.start()
 
-        base_url = f"https://{server}/rest"
-        self.rest_client = RestClient(base_url, f"{self.__class__.__name__} {VERSION}")
-        self.rest_client.login(login_id, password)
+    def _start_chat_client(self, login_id: str, password: str, server: str):
+        self.on_log("CHATCLIENT", "starting ChatClient")
+        if self.chat_client is not None:
+            self._stop_chat_client()
+            self.chat_client = None
 
-        softphones = self.rest_client.get_available_phones()
-        for sp in softphones:
-            type = sp.starfaceType if sp.starfaceType else "desk telephone"
-            self.on_log("PHONE", f"{sp.phoneName}-{sp.phoneType} ({type}) - active: {sp.active}")
-
-        self._kontakt_suche_completer = ContactLineEditCompleter(
-            self.lineEdit_anruf, self.rest_client
+        self.chat_client = ChatClient(
+            login_id=login_id,
+            password=password,
+            domain=server,
+            resource=f"{self.__class__.__name__}-v{VERSION}",
+            server=server,
         )
+        self.chat_client.chat_message_received.connect(self.on_chat_message)
+        self.chat_client.archived_message_received.connect(self.on_archived_message)
+        self.chat_client.archive_sync_finished.connect(self._on_archive_sync_finished)
+        self.chat_client.presence_received.connect(self.on_presence)
+        self.chat_client.roster_change_received.connect(self.on_roster_change)
+        self.chat_client.connected.connect(self._on_chat_client_connected)
+        self.chat_client.log.connect(self.on_log)
+        self.chat_client.start()
+
+        if self.rest_client is None:
+            refresh_token = self.settings.refresh_token if self.settings.save_password else None
+
+            def save_oauth_refresh_token(token: str) -> None:
+                # Token eines inzwischen gewechselten Logins/Servers nicht übernehmen
+                if (login_id, server) != (self.settings.login_id, self.settings.server):
+                    return
+                self.settings.refresh_token = token if self.settings.save_password else ""
+
+            self.rest_client = RestClient(
+                f"https://{server}/rest",
+                f"{self.__class__.__name__} {VERSION}",
+                refresh_token=refresh_token,
+                on_refresh_token=save_oauth_refresh_token,
+                log=self.on_log,
+                parent=self,
+            )
+        if self._rest_login_task is None or self._rest_login_task.done():
+            self._rest_login_task = asyncio.ensure_future(self._start_rest_client(login_id))
+
+    def _stop_chat_client(self) -> None:
+        if self.chat_client is None:
+            return
+
+        asyncio.ensure_future(self.chat_client.stop())
+
+    async def _start_rest_client(self, login_id: str) -> None:
+        if self.rest_client is None:
+            return
+
+        try:
+            await self.rest_client.login(login_id)
+        except Exception as ex:
+            self.on_log("REST", f"login failed: {ex}")
+            return
+
+        self.on_log("REST", "logged in (OAuth)")
+        self.toolButton_kontakte.setEnabled(True)
+        if self.stackedWidget.currentIndex() == 4:
+            self._on_stacked_changed(4)
+
+        try:
+            softphones = self.rest_client.get_available_phones()
+        except Exception as ex:
+            self.on_log("REST", f"could not retrieve phones: {ex}")
+            softphones = []
+        for sp in softphones:
+            type = sp.starfaceType if sp.starfaceType else "Tischtelefon"
+            self.on_log("PHONE", f"{sp.phoneName}-{sp.phoneType} ({type}) - {'aktiv' if sp.active else 'nicht aktiv'}")
+
+        self._kontakt_suche_completer = ContactLineEditCompleter(self.lineEdit_anruf, self.rest_client)
         self._kontakt_suche_completer.contact_selected.connect(self._on_completion_contact_selected)
 
         if self.activecallmanager is None:
@@ -749,33 +894,54 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         return fw
 
     def on_connection_reset(self):
+        if self._session_taken_over:
+            return
+
+        self._session_taken_over = True
+        self._connecting = False
         self.on_log("SESSION", "(connection.reset)")
-        self.uci_client.stop()
+        if self.uci_client is not None:
+            self.uci_client.stop()
+        if self.sip_client is not None and self.sip_client.is_active():
+            self.sip_client.stop()
+
+        dialog = QMessageBox(
+            QMessageBox.Icon.Question,
+            "Sitzung übernommen",
+            "Die Verbindung wurde beendet, weil ein anderes Softphone gestartet wurde.\n"
+            "Möchtest du dich erneut verbinden?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            self,
+        )
+        dialog.button(QMessageBox.StandardButton.Yes).setText("Neu verbinden")
+        dialog.button(QMessageBox.StandardButton.No).setText("Schließen")
+        dialog.setDefaultButton(QMessageBox.StandardButton.No)
+        dialog.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.finished.connect(self._on_takeover_dialog_finished)
+        self._takeover_dialog = dialog
+        dialog.open()
+
+    def _on_takeover_dialog_finished(self, result: int):
+        self._takeover_dialog = None
+        if result == QMessageBox.StandardButton.Yes:
+            self._session_taken_over = False
+            self._connecting = False
+            self.on_log("SESSION", "Reconnect requested")
+            QtCore.QTimer.singleShot(0, self._on_tick)
+        else:
+            self.on_log("SESSION", "Reconnect declined; closing client")
+            QtCore.QTimer.singleShot(0, self.close)
 
     def _on_completion_contact_selected(self, number: str):
         self.on_log("CONTACT_COMPLETER", f"choice: {number}")
         self.activecallmanager.call_number(number)
 
-    def _on_chat_selected(self, jid: str, widget: QWidget):
-        if jid not in self._chat_models:
-            self._chat_models[jid] = LMessageModel(jid)
-        self.listView_chat.setModel(self._chat_models[jid])
-        self.lineEdit_chat.setEnabled(True)
-
     def _on_chat_add(self):
-        name = self.comboBox_kollegenliste.currentData(
-            role=QtCore.Qt.ItemDataRole.DisplayRole
-        )
-        jid = self.comboBox_kollegenliste.currentData(
-            role=QtCore.Qt.ItemDataRole.UserRole
-        )
-        self.chat_add_listwidget(name, jid)
+        jid = self.comboBox_kollegenliste.currentData(role=QtCore.Qt.ItemDataRole.UserRole)
+        if not jid:
+            return
 
-    def chat_add_listwidget(self, name: str, jid: str):
-        self.on_log("CHATADD", f"{name}, {jid}")
-
-        chatwidget = ChatWidget(name, jid)
-        self.container_favoriten_chat.add_widget(jid, chatwidget, select=True)
+        self.chat_manager.open_chat(jid)
 
     def _start_call(self):
         if self._kontakt_suche_completer.consume_completer_activation():
@@ -785,20 +951,20 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         if number:
             self.activecallmanager.call_number(number)
 
-    def _send_chat_message(self):
-        text = self.lineEdit_chat.text()
-        self.lineEdit_chat.setText("")
+    def _on_chat_send_requested(self, target_jid: str, text: str):
+        if self.chat_client is not None:
+            try:
+                stanza_id = self.chat_client.send_chat(target_jid, text)
+            except Exception as ex:
+                self.on_log("CHAT", f"send_chat failed: {ex}")
+                return
+            if stanza_id:
+                self.chat_manager.handle_outgoing_sent(target_jid, text, stanza_id)
+        else:
+            self.on_log("CHAT", "send_chat ignored: no ChatClient")
 
-        jid = self.container_favoriten_chat.get_selected_id()
-        if jid:
-            receivername = self.uci_client.client_roster[jid]["name"]
-            self.uci_client.send_chat(jid, text)
-            message_id = self.chatdb.add_message(jid, text, True, None, receivername)
-            if message_id:
-                stored_message = self.chatdb.get_message(message_id)
-                self._chat_models[jid].add_message(stored_message)
-                w = self.container_favoriten_chat.get_widget(jid)
-                w.set_last_timestamp(stored_message.timestamp)
+    def _on_chat_incoming_notification(self, jid: str, name: str):
+        self.toolButton_chat.startBlink(f"Nachricht von {name or jid}")
 
     def _on_audio_ringtone_clicked(self):
         if self.sip_client.is_playing:
@@ -858,6 +1024,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         if self.activecallmanager:
             self.activecallmanager.set_audio_dev_out(idx)
         self.on_log("AUDIO", f"ändere Ausgang zu {name} ({idx})")
+        self.sip_client.set_audio_devices(playback_index=idx)
 
     def _on_audio_ring_changed(self):
         name = self.comboBox_audio_ring.currentText()
@@ -891,6 +1058,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         self.on_log("DND", f"switching DND to {'ON' if active else 'OFF'}")
 
         if self.uci_client is None:
+            self.on_log("DND", " (failed, not connected)")
             return
 
         asyncio.ensure_future(
@@ -917,6 +1085,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
 
         if dateipfad:
             self.on_log("AVATAR", f"Datei ausgewählt: {dateipfad}")
+
             asyncio.ensure_future(
                 self.uci_client.set_avatar_image(dateipfad)
             )
@@ -932,13 +1101,17 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
 
     def _on_chat_availability(self, text: str | None = None):
         self.on_log("CHAT_AVAILABILITY", f"chat availability: {text}")
-        if self.uci_client is None:
-            return
+        if self.chat_client is not None:
+            reason = self.lineEdit_abwesenheitsgrund.text()
+            if reason:
+                self.on_log("CHAT_AVAILABILITY", f" reason: {reason}")
 
-        reason = self.lineEdit_abwesenheitsgrund.text()
-        if reason:
-            self.on_log("CHAT_AVAILABILITY", f" reason: {reason}")
-        self.uci_client.set_chat_presence(text, reason)
+            self.presence_show = text
+            self.presence_status = reason
+
+            self.chat_client.set_presence(text, reason)
+        else:
+            self.on_log("CHAT", "set_chat_presence ignored: no ChatClient")
 
     def _on_mail_clicked(self, address: str):
         if not address:
@@ -952,14 +1125,15 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         self.on_log("URL", f"open url {url}")
         QtGui.QDesktopServices.openUrl(QtCore.QUrl(url, QtCore.QUrl.ParsingMode.TolerantMode))
 
-    def _on_chat_clicked(self, adresse: str):
-        if not adresse:
+    def _on_chat_clicked(self, jid: str):
+        if not jid:
             return
-        self.on_log("CHAT", f"starting chat with {adresse}")
+        self.on_log("CHAT", f"starting chat with {jid}")
         self.buttonGroup_hauptmenu.button(3).setChecked(True)
         self.stackedWidget.setCurrentIndex(3)
-        self.on_chat_message(adresse)
         self.lineEdit_chat.setFocus()
+
+        self.chat_manager.open_chat(jid)
 
     def _on_telephone_clicked(self, number: str):
         if not number:
@@ -984,9 +1158,10 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         )
 
     def _on_call_list_clicked(self, selected: QtCore.QItemSelection, deselected: QtCore.QItemSelection):
-        index = selected.indexes()[0]
-        if not index.isValid():
+        indexes = selected.indexes()
+        if not indexes or not indexes[0].isValid():  # Auswahl nur aufgehoben
             return
+        index = indexes[0]
 
         anruf_selected: CallListEntry = self.calltablemodel.data(index, QtCore.Qt.ItemDataRole.UserRole)
         self.toolButton_add_to_contacts.setEnabled(False)
@@ -999,7 +1174,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
                 if anruf_selected.callerNumber:
                     self.toolButton_add_to_contacts.setEnabled(True)
 
-    def _get_number_form_selected_calllist(self) -> str | None:
+    def _get_number_from_selected_calllist(self) -> str | None:
         indexes = self.tableView_anrufe.selectionModel().selectedIndexes()
         if not indexes:
             return
@@ -1015,302 +1190,14 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         return new_number
 
     def _on_add_to_contacts(self):
-        if number := self._get_number_form_selected_calllist():
+        if number := self._get_number_from_selected_calllist():
             self.stackedWidget.setCurrentIndex(4)
-            self._on_contact_add()
-            self.lineEdit_kontakt_rufnummer.setText(number)
+            self.buttonGroup_hauptmenu.button(4).setChecked(True)
+            self.contact_manager.clear(number)
 
     def _on_rueckruf_clicked(self):
-        if number := self._get_number_form_selected_calllist():
+        if number := self._get_number_from_selected_calllist():
             self.activecallmanager.call_number(number)
-
-    def _on_contact_clicked(self, selected: QtCore.QItemSelection, deselected: QtCore.QItemSelection):
-        index = selected.indexes()[0]
-        if not index.isValid():
-            return
-
-        selected_contact = self.addressbooktablemodel.data(index, QtCore.Qt.ItemDataRole.UserRole)
-        self._selected_contact = self.rest_client.get_contact(selected_contact)
-        for b in self._selected_contact.blocks:
-            match b.name:
-                case "contact":
-                    for a in b.attributes:
-                        if a.displayKey == DisplayKey.NAME:
-                            self.lineEdit_kontakt_vorname.setText(a.value)
-                        if a.displayKey == DisplayKey.SURNAME:
-                            self.lineEdit_kontakt_nachname.setText(a.value)
-                        if a.displayKey == DisplayKey.COMPANY:
-                            self.lineEdit_kontakt_firma.setText(a.value)
-                case "address":
-                    for a in b.attributes:
-                        if a.displayKey == DisplayKey.USER_DEFINED:
-                            if a.name == "street":
-                                self.lineEdit_kontakt_strasse.setText(a.value)
-                            if a.name == "city":
-                                self.lineEdit_kontakt_stadt.setText(a.value)
-                            if a.name == "state":
-                                self.lineEdit_kontakt_bundesland.setText(a.value)
-                        if a.displayKey == DisplayKey.POSTAL_CODE:
-                            self.lineEdit_kontakt_plz.setText(a.value)
-                case "telephone":
-                    for a in b.attributes:
-                        if a.displayKey == DisplayKey.PHONE_NUMBER:
-                            self.lineEdit_kontakt_rufnummer.setText(a.value)
-                            self.toolButton_kontakt_rufnummer.setUserData({"telephone": a.value})
-                        if a.displayKey == DisplayKey.PRIVATE_PHONE_NUMBER:
-                            self.lineEdit_kontakt_nummer_privat.setText(a.value)
-                            self.toolButton_kontakt_nummer_privat.setUserData({"telephone": a.value})
-                        if a.displayKey == DisplayKey.MOBILE_PHONE_NUMBER:
-                            self.lineEdit_kontakt_nummer_mobil.setText(a.value)
-                            self.toolButton_kontakt_nummer_mobil.setUserData({"telephone": a.value})
-                        if a.displayKey == DisplayKey.FAX_NUMBER:
-                            self.lineEdit_kontakt_nummer_fax.setText(a.value)
-                case "email":
-                    for a in b.attributes:
-                        if a.displayKey == DisplayKey.EMAIL:
-                            self.lineEdit_kontakt_email.setText(a.value)
-                            self.toolButton_kontakt_email.setUserData({"e-mail": a.value})
-                        if a.displayKey == DisplayKey.URL:
-                            self.lineEdit_kontakt_url.setText(a.value)
-                            self.toolButton_kontakt_url.setUserData({"url": a.value})
-                case "comment":
-                    for a in b.attributes:
-                        if a.displayKey == DisplayKey.USER_DEFINED:
-                            if a.name == "comment":
-                                self.lineEdit_kontakt_kommentar.setText(a.value)
-        for w in (self.lineEdit_kontakt_vorname, self.lineEdit_kontakt_nachname,
-                  self.lineEdit_kontakt_firma, self.lineEdit_kontakt_strasse,
-                  self.lineEdit_kontakt_plz, self.lineEdit_kontakt_stadt,
-                  self.lineEdit_kontakt_bundesland, self.lineEdit_kontakt_rufnummer,
-                  self.lineEdit_kontakt_nummer_privat, self.lineEdit_kontakt_nummer_mobil,
-                  self.lineEdit_kontakt_nummer_fax, self.lineEdit_kontakt_email,
-                  self.lineEdit_kontakt_url, self.lineEdit_kontakt_kommentar):
-            w.setEnabled(self._selected_contact.editable)
-        self.toolButton_kontakt_del.setEnabled(self._selected_contact.editable)
-        self.buttonBox_kontakt.setEnabled(self._selected_contact.editable)
-
-    def _on_contact_add(self):
-        self.on_log("CONTACT", "ADD")
-        self._selected_contact = None
-        for w in (self.lineEdit_kontakt_vorname, self.lineEdit_kontakt_nachname,
-                  self.lineEdit_kontakt_firma, self.lineEdit_kontakt_strasse,
-                  self.lineEdit_kontakt_plz, self.lineEdit_kontakt_stadt,
-                  self.lineEdit_kontakt_bundesland, self.lineEdit_kontakt_rufnummer,
-                  self.lineEdit_kontakt_nummer_privat, self.lineEdit_kontakt_nummer_mobil,
-                  self.lineEdit_kontakt_nummer_fax, self.lineEdit_kontakt_email,
-                  self.lineEdit_kontakt_url, self.lineEdit_kontakt_kommentar):
-            w.setEnabled(True)
-            w.setText("")
-        self.toolButton_kontakt_del.setEnabled(True)
-        self.buttonBox_kontakt.setEnabled(True)
-        self.lineEdit_kontakt_vorname.setFocus()
-
-    def _on_contact_del(self):
-        if not self._selected_contact:
-            return
-
-        self.on_log("CONTACT", f"DELETE {self._selected_contact.id}")
-        self.rest_client.del_contact(self._selected_contact.id)
-        self._on_contact_add()
-        self._on_update_address_list()
-
-    def _on_contact_new(self):
-        if self.pushButton_kontakte_privat.isChecked():
-            ab = AddressBook.PRIVATE
-        else:
-            ab = AddressBook.PUBLIC
-        c_id = str(uuid.uuid4())
-        tag_dict = self.rest_client.get_tag_by_addressbook_type(ab)
-        tag = Tag(id=tag_dict["id"], name=tag_dict["name"])
-        self.on_log("CONTACT", f"NEW {c_id}")
-
-        contact_block = Block(
-            name="contact",
-            resourceKey="de.vertico.starface.addressbook.block.label_contact",
-            attributes=[
-                Attribute(
-                    displayKey=DisplayKey.NAME,
-                    name="firstname",
-                    value=self.lineEdit_kontakt_vorname.text(),
-                    i18nDisplayName="de.vertico.starface.addressbook.line.label_firstname",
-                ),
-                Attribute(
-                    displayKey=DisplayKey.SURNAME,
-                    name="familyname",
-                    value=self.lineEdit_kontakt_nachname.text(),
-                    i18nDisplayName="de.vertico.starface.addressbook.line.label_lastname",
-                ),
-                Attribute(
-                    displayKey=DisplayKey.COMPANY,
-                    name="company",
-                    value=self.lineEdit_kontakt_firma.text(),
-                    i18nDisplayName="de.vertico.starface.addressbook.line.label_company",
-                ),
-            ],
-        )
-
-        address_block = Block(
-            name = "address",
-            resourceKey="de.vertico.starface.addressbook.block.label_address",
-            attributes=[
-              Attribute(
-                  displayKey=DisplayKey.USER_DEFINED,
-                  i18nDisplayName="de.vertico.starface.addressbook.line.label_street",
-                  name="street",
-                  value=self.lineEdit_kontakt_strasse.text(),
-              ),
-                Attribute(
-                    displayKey=DisplayKey.POSTAL_CODE,
-                    i18nDisplayName="de.vertico.starface.addressbook.line.label_zipcode",
-                    name="postcode",
-                    value=self.lineEdit_kontakt_plz.text()
-                ),
-                Attribute(
-                    displayKey=DisplayKey.USER_DEFINED,
-                    i18nDisplayName="de.vertico.starface.addressbook.line.label_city",
-                    name="city",
-                    value=self.lineEdit_kontakt_stadt.text(),
-                ),
-                Attribute(
-                    displayKey=DisplayKey.USER_DEFINED,
-                    i18nDisplayName="de.vertico.starface.addressbook.line.label_state",
-                    name="state",
-                    value=self.lineEdit_kontakt_bundesland.text(),
-                ),
-            ],
-        )
-
-        telephone_block = Block(
-            name="telephone",
-            resourceKey="de.vertico.starface.addressbook.block.label_telephone",
-            attributes=[
-                Attribute(
-                    displayKey=DisplayKey.PHONE_NUMBER,
-                    name="phone",
-                    value=self.lineEdit_kontakt_rufnummer.text(),
-                    additionalValues={"SHORTDIAL": ""},
-                    i18nDisplayName="de.vertico.starface.addressbook.line.label_telephonenumber",
-                ),
-                Attribute(
-                    displayKey=DisplayKey.MOBILE_PHONE_NUMBER,
-                    name="mobile",
-                    value=self.lineEdit_kontakt_nummer_mobil.text(),
-                    additionalValues={"SHORTDIAL": ""},
-                    i18nDisplayName="de.vertico.starface.addressbook.line.label_mobiletelephonenumber",
-                ),
-                Attribute(
-                    displayKey=DisplayKey.PRIVATE_PHONE_NUMBER,
-                    name="mobile",
-                    value=self.lineEdit_kontakt_nummer_privat.text(),
-                    additionalValues={"SHORTDIAL": ""},
-                    i18nDisplayName="de.vertico.starface.addressbook.line.label_privatetelephonenumber",
-                ),
-                Attribute(
-                    displayKey=DisplayKey.FAX_NUMBER,
-                    name="fax",
-                    value=self.lineEdit_kontakt_nummer_fax.text(),
-                    additionalValues={"SHORTDIAL": ""},
-                    i18nDisplayName="de.vertico.starface.addressbook.line.label_faxtelephonenumber",
-                ),
-            ],
-        )
-
-        email_block = Block(
-            name="email",
-            resourceKey="de.vertico.starface.addressbook.block.label_email",
-            attributes=[
-                Attribute(
-                    displayKey=DisplayKey.EMAIL,
-                    name="e-mail",
-                    value=self.lineEdit_kontakt_email.text(),
-                    i18nDisplayName="de.vertico.starface.addressbook.line.label_email",
-                ),
-                Attribute(
-                    displayKey=DisplayKey.URL,
-                    name="url",
-                    value=self.lineEdit_kontakt_url.text(),
-                    i18nDisplayName="de.vertico.starface.addressbook.line.label_www",
-                ),
-            ],
-        )
-
-        comment_block = Block(
-            name="comment",
-            resourceKey="de.vertico.starface.addressbook.block.label_comment",
-            attributes=[
-                Attribute(
-                    displayKey=DisplayKey.USER_DEFINED,
-                    name="comment",
-                    value=self.lineEdit_kontakt_kommentar.text(),
-                    i18nDisplayName="de.vertico.starface.addressbook.line.label_comment",
-                ),
-            ],
-        )
-
-        new_contact = Contact(
-            id=c_id,
-            editable=True,
-            accountId=0,
-            tags=[tag],
-            blocks=[contact_block, address_block, telephone_block, email_block, comment_block],
-        )
-
-        created_contact = self.rest_client.new_contact(new_contact)
-        self._on_contact_add()
-        self._on_update_address_list()
-        self.on_log("CONTACT", f"contact added with ID: {created_contact.id}")
-
-    def _on_contact_update(self):
-        self.on_log("CONTACT", f"UPDATE {self._selected_contact.id}")
-
-        for b in self._selected_contact.blocks:
-            match b.name:
-                case "comment":
-                    for a in b.attributes:
-                        if a.displayKey == DisplayKey.USER_DEFINED and a.name == "comment":
-                            a.value = self.lineEdit_kontakt_kommentar.text()
-                case "email":
-                    for a in b.attributes:
-                        if a.displayKey == DisplayKey.EMAIL:
-                            a.value = self.lineEdit_kontakt_email.text()
-                        if a.displayKey == DisplayKey.URL:
-                            a.value = self.lineEdit_kontakt_url.text()
-                case "telephone":
-                    for a in b.attributes:
-                        if a.displayKey == DisplayKey.PHONE_NUMBER:
-                            a.value = self.lineEdit_kontakt_rufnummer.text()
-                        if a.displayKey == DisplayKey.MOBILE_PHONE_NUMBER:
-                            a.value = self.lineEdit_kontakt_nummer_mobil.text()
-                        if a.displayKey == DisplayKey.PRIVATE_PHONE_NUMBER:
-                            a.value = self.lineEdit_kontakt_nummer_privat.text()
-                        if a.displayKey == DisplayKey.FAX_NUMBER:
-                            a.value = self.lineEdit_kontakt_nummer_fax.text()
-                case "address":
-                    for a in b.attributes:
-                        if a.displayKey == DisplayKey.USER_DEFINED and a.name == "street":
-                            a.value = self.lineEdit_kontakt_strasse.text()
-                        if a.displayKey == DisplayKey.POSTAL_CODE:
-                            a.value = self.lineEdit_kontakt_plz.text()
-                        if a.displayKey == DisplayKey.USER_DEFINED and a.name == "city":
-                            a.value = self.lineEdit_kontakt_stadt.text()
-                        if a.displayKey == DisplayKey.USER_DEFINED and a.name == "state":
-                            a.value = self.lineEdit_kontakt_bundesland.text()
-                case "contact":
-                    for a in b.attributes:
-                        if a.displayKey == DisplayKey.NAME:
-                            a.value = self.lineEdit_kontakt_vorname.text()
-                        if a.displayKey == DisplayKey.SURNAME:
-                            a.value = self.lineEdit_kontakt_nachname.text()
-                        if a.displayKey == DisplayKey.COMPANY:
-                            a.value = self.lineEdit_kontakt_firma.text()
-
-        self.rest_client.update_contact(self._selected_contact)
-
-    def _on_contact_save(self):
-        if not self._selected_contact:
-            self._on_contact_new()
-        else:
-            self._on_contact_update()
 
     def _on_primary_phone(self, phone_id: str):
         self.on_log("PRIMARY_PHONE", f"primary {phone_id}")
@@ -1342,6 +1229,9 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
 
     def _on_stacked_changed(self, index: int):
         if index in self._stack_shown:
+            return
+        if index == 4 and (self.rest_client is None or not self.rest_client.is_logged_in):
+            # Kontakte erst nach erfolgreichem REST-Login (OAuth) laden
             return
         self._stack_shown.append(index)
 
@@ -1409,7 +1299,15 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
 
     def _on_import_chat_clicked(self):
         self.on_log("CHAT", "IMPORTING CHAT HISTORY")
-        jabber_jid = self.uci_client.get_jabber_id()
+        if not self.chatdb.is_available:
+            QMessageBox.information(self, "Chat-Historie", "Die Chat-DB ist nicht verfügbar, ein Import ist nicht möglich.")
+            return
+        jabber_jid = None
+        if self.chat_client is not None:
+            try:
+                jabber_jid = self.chat_client.get_jabber_id()
+            except Exception:
+                pass
         if not jabber_jid:
             jabber_jid = f"{self.login_id}@{self.server}"
         msg = self.chatdb.import_chat_history(jabber_jid=jabber_jid, password=self.lineEdit_chat_secretkey.text())
@@ -1418,18 +1316,10 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         QMessageBox.information(self, "Chat-Historie", msg)
 
     def _on_update_chat_list(self):
-        for jid in self.chatdb.list_contacts():
-            if jid not in self._chat_models:
-                name = self.uci_client.client_roster[jid]['name']
-                messages = self.chatdb.get_messages_for_jid(jid)
-                self._chat_models[jid] = LMessageModel(name, messages)
-                self.chat_add_listwidget(name, jid)
-                w = self.container_favoriten_chat.get_widget(jid)
-                w.set_last_timestamp(messages[-1].timestamp)
+        self.chat_manager.load_history_chats()
 
     def _on_headset_hook_off(self):
         self.on_log("HEADSET", "HookOff Event empfangen")
-        # Fall A: Eingehender Anruf -> Annehmen
         if self.activecallmanager.has_incoming_call():
             self.activecallmanager.answer_incoming_call()
         elif self.lineEdit_anruf.text().strip():
@@ -1439,7 +1329,6 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
 
     def _on_headset_hook_on(self):
         self.on_log("HEADSET", "HookOn Event empfangen")
-        # Fall B: Aktives Gespräch oder eingehender Anruf -> Auflegen/Abweisen
         if self.sip_client.active_call or self.activecallmanager.has_incoming_call():
             self.activecallmanager.hangup_active_call()
 
@@ -1480,8 +1369,6 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
             self._headset_reconnect_timer.stop()
 
     def _on_headset_cradle(self, undocked: bool):
-        # Annehmen/Auflegen beim Entnehmen/Zurücklegen übernimmt der HeadsetManager
-        # (über hook_off_pressed / hook_on_pressed), hier nur Information.
         self.on_log("HEADSET", f"cradle {'off' if undocked else 'on'}")
 
     def _on_headset_toggle_mic(self):
@@ -1498,7 +1385,6 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
 
     def _on_headset_call_state(self, call: SipCall, call_state: str):
         self.on_log("HEADSET", f"new call state: {call_state}")
-        # Klingeln beenden, sobald der Anruf angenommen oder beendet wurde
         if call_state in ("CONFIRMED", "CONNECTED"):
             self.on_log("HEADSET", "STOP RING, OFF HOOK")
             self.headset.set_ringing(False)
@@ -1510,23 +1396,29 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
             self.headset.set_muted(False)
 
     def _on_user_idle_changed(self, is_idle: bool):
-        if not self.uci_client or not self.uci_client.is_connected():
+        if self.chat_client is None or not self.chat_client.is_connected():
             return
 
         if is_idle:
             self.on_log("IDLE", "Benutzer ist inaktiv -> Setze Status auf 'Abwesend'")
-            self.uci_client.set_chat_presence("away", self.settings.autoaway_message)
+            self.chat_client.set_presence("away", self.settings.autoaway_message)
             self.toolButton_abwesend.setChecked(True)
         else:
-            self.on_log("IDLE", "Benutzer ist wieder aktiv -> Setze Status auf 'Verfügbar'")
-            self.uci_client.set_chat_presence(None, "")
+            self.on_log("IDLE", "Benutzer ist wieder aktiv -> Stelle vorherigen Status wieder her")
+            self.chat_client.set_presence(self.presence_show, self.presence_status)
             self.toolButton_verfuegbar.setChecked(True)
 
     def _on_tick(self):
+        if self._session_taken_over:
+            return
+
         if self.uci_client and self.uci_client.is_connected():
             return
 
         if self._connecting:
+            return
+
+        if time.monotonic() < self._next_connect_at:
             return
 
         if self.login_id and self.server:
@@ -1539,7 +1431,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
                 if not self.login_id or not self.password:
                     return
 
-                self.settings.login_id = self.login_id
+                self.settings.set_identity(self.login_id, self.settings.server)
                 self.lineEdit_loginid.setText(self.login_id)
                 self.settings.password = self.password if self.settings.save_password else None
 
@@ -1548,15 +1440,15 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
                 if self.uci_client is not None:
                     try:
                         self.uci_client.stop()
-                    except:
-                        pass
+                    except Exception as ex:
+                        self.on_log("UCI", f"stop failed: {ex}")
                     self.uci_client = None
                 self._start_uci_client(self.login_id, self.password, self.server)
+                self._start_chat_client(self.login_id, self.password, self.server)
 
     def _save_preferences(self):
         cfg = self.settings
-        cfg.login_id = self.lineEdit_loginid.text()
-        cfg.server = self.lineEdit_server.text()
+        cfg.set_identity(self.lineEdit_loginid.text(), self.lineEdit_server.text())
         cfg.save_password = self.checkBox_passwort_speichern.isChecked()
         cfg.use_softphone = self.checkBox_softphone_verwenden.isChecked()
         cfg.ringtone = self.comboBox_audio_ringtone.currentText()
@@ -1567,18 +1459,24 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         cfg.audio_ring = self.comboBox_audio_ring.currentText()
         cfg.animation = self.checkBox_animation.isChecked()
         cfg.autoaway = self.lineEdit_autoaway_timeout.text()
-        if hasattr(self, "_idle_watcher"):
+        if getattr(self, "_idle_watcher", None):
             self._idle_watcher.set_idle_threshold(60*cfg.autoaway)
         cfg.autoaway_message = self.lineEdit_autoaway_message.text()
 
         if not cfg.save_password:
             cfg.password = None
+            cfg.refresh_token = ""
         cfg.sync()
 
         self._apply_credentials()
         self._apply_softphone_state()
 
     def _apply_credentials(self):
+        self._session_taken_over = False
+        if self._takeover_dialog is not None:
+            self._takeover_dialog.close()
+            self._takeover_dialog = None
+
         cfg = self.settings
         if self.login_id == cfg.login_id and self.server == cfg.server:
             return
@@ -1590,9 +1488,23 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         if self.uci_client is not None:
             try:
                 self.uci_client.stop()
-            except:
-                pass
+            except Exception as ex:
+                self.on_log("UCI", f"stop failed: {ex}")
             self.uci_client = None
+
+        if self.chat_client is not None:
+            self._stop_chat_client()
+            self.chat_client = None
+
+        if self._rest_login_task is not None:
+            self._rest_login_task.cancel()
+            self._rest_login_task = None
+        if self.rest_client is not None:
+            self.rest_client.logout()
+            self.rest_client = None
+        self.toolButton_kontakte.setEnabled(False)
+        self.addressbooktablemodel.clear_data()
+        self._stack_shown.clear()
 
         self._connecting = False
 
@@ -1609,9 +1521,13 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
             asyncio.ensure_future(self._try_register_soft_phone())
 
     def _reset_preferences(self):
-        if not keyring_available():
+        status = self.settings.keyring_status
+        if status != KeyringStatus.AVAILABLE:
+            tooltip = ("Kein Schlüsselspeicher des Systems verfügbar."
+                       if status == KeyringStatus.NO_BACKEND
+                       else "Schlüsselspeicher gesperrt oder nicht erreichbar.")
             self.checkBox_passwort_speichern.setEnabled(False)
-            self.checkBox_passwort_speichern.setToolTip("Kein Schlüsselspeicher des Systems verfügbar (GNOME Keyring / KWallet).")
+            self.checkBox_passwort_speichern.setToolTip(tooltip)
         cfg = self.settings
         self.lineEdit_loginid.setText(cfg.login_id)
         self.lineEdit_server.setText(cfg.server)
@@ -1643,29 +1559,50 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
 
     def closeEvent(self, ev: QtGui.QCloseEvent) -> None:
 
+        if self.chat_client is not None:
+            try:
+                self._stop_chat_client()
+            except Exception as ex:
+                self.on_log("CHAT", f"stop failed: {ex}")
+                self.chat_client = None
+
+        if self._takeover_dialog is not None:
+            self._takeover_dialog.close()
+            self._takeover_dialog = None
+
         if hasattr(self, "_timer"):
             self._timer.stop()
-
-        if hasattr(self, "_audio_devices_timer"):
-            self._audio_devices_timer.stop()
+            self._timer = None
 
         if hasattr(self, "_headset_reconnect_timer"):
             self._headset_reconnect_timer.stop()
+            self._headset_reconnect_timer = None
 
-        if hasattr(self, "_idle_watcher"):
+        if getattr(self, "_idle_watcher", None):
             self._idle_watcher.stop()
+            self._idle_watcher = None
 
         if self.uci_client and self.uci_client.is_connected():
-            self.uci_client.disconnect()
+            self.uci_client.stop()
+            self.uci_client = None
 
+        if self._rest_login_task is not None:
+            self._rest_login_task.cancel()
+            self._rest_login_task = None
         if self.rest_client:
-            self.rest_client.logout()
+            self.rest_client.logout(revoke=False)
+            if not self.settings.save_password:
+                self.settings.refresh_token = ""
 
         if self.sip_client:
             self.sip_client.stop()
+            self.sip_client = None
 
         if self.headset:
             self.headset.stop()
+            self.headset = None
+
+        self.chatdb.close()
 
         cfg = self.settings
         cfg.geometry = self.saveGeometry()
@@ -1687,24 +1624,31 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         h = key.imageHash or key.userState.avatarHash
         avatar = "🖼️" if h else ""
         doNotDisturbSetting = " DND" if key.userState.doNotDisturbSetting else ""
-        max_name_len = max(max_name_len, len(key.name))
-        return f"{avatar:<3}{key.position:>2}-{key.name:<{max_name_len}} {number} {key.type} {key.state} {key.userState.telephonyState} {key.userState.chatPresence}{doNotDisturbSetting}"
+        name = key.name or ""
+        max_name_len = max(max_name_len, len(name))
+        return f"{avatar:<3}{key.position:>2}-{name:<{max_name_len}} {number} id={key.id} {key.type} {key.state} {key.userState.telephonyState} {key.userState.chatPresence}{doNotDisturbSetting}"
 
     def _format_groups(self, groups: list[GroupSetting]) -> str:
         return "\n".join(self._format_group(group) for group in groups)
 
     def _format_group(self, group: GroupSetting) -> str:
-        numbers = ", ".join([n.number for n in group.phoneNumbers])
+        numbers = ", ".join(n.number for n in group.phoneNumbers or [] if n.number)
         return f"group {group.name}, numbers {numbers} ({"logged in" if group.loggedOn else "not logged in"})"
 
 
 def main():
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(threadName)s %(name)s %(levelname)s %(message)s",
+    )
+
     logging.info(f"STARTING LyperraClient {VERSION}")
 
     if sys.platform == "win32":
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("de.truwo.LyperraClient")
 
+    register_scheme()
     app = QtWidgets.QApplication(sys.argv)
     app.setStyle("Fusion")
     app.setStyleSheet("""
@@ -1718,7 +1662,12 @@ def main():
 
     loop = qasync.QEventLoop(app)
     asyncio.set_event_loop(loop)
+    loop.set_exception_handler(ui.on_loop_exception)
     with loop:
+        # Asyncio-Debugmodus nur auf Wunsch: LYPERRA_ASYNCIO_DEBUG=1 (oder PYTHONASYNCIODEBUG=1 / python -X dev)
+        if os.environ.get("LYPERRA_ASYNCIO_DEBUG") == "1":
+            loop.set_debug(True)
+        loop.slow_callback_duration = 0.1  # im Debugmodus: warnt bei Aufrufen, die die Schleife > 100 ms blockieren
         loop.run_forever()
 
 

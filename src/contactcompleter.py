@@ -35,9 +35,7 @@ class ContactLineEditCompleter(QtCore.QObject):
         self.completer = QtWidgets.QCompleter(self.model, self.line_edit)
         self.completer.setCaseSensitivity(QtCore.Qt.CaseSensitivity.CaseInsensitive)
         self.completer.setFilterMode(QtCore.Qt.MatchFlag.MatchContains)
-        self.completer.setCompletionMode(
-            QtWidgets.QCompleter.CompletionMode.UnfilteredPopupCompletion
-        )
+        self.completer.setCompletionMode(QtWidgets.QCompleter.CompletionMode.UnfilteredPopupCompletion)
         self.line_edit.setCompleter(self.completer)
         self._completer_just_activated = False
         self.completer.activated[str].connect(self._on_completion_activated)

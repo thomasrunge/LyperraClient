@@ -16,7 +16,7 @@ class TwoLineDelegate(QStyledItemDelegate):
         self._margin = margin
 
     def _get_lines(self, index: QModelIndex):
-        data = index.data(Qt.DisplayRole)
+        data = index.data(Qt.ItemDataRole.DisplayRole)
         if isinstance(data, (tuple, list)) and len(data) >= 2:
             return str(data[0]), str(data[1])
 

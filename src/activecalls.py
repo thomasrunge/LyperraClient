@@ -28,6 +28,7 @@ ICONS = {
     "HANGUP": u":/SF/call_end.svg",
     "CONNECTED": u":/SF/phone_in_talk.svg",
     "CONFERENCE_ACTIVE": u":/SF/adaptive_audio_mic.svg",
+    "CONFERENCE_INACTIVE": u":/SF/phone_paused.svg",
     "PAUSED": u":/SF/phone_paused.svg",
 }
 
@@ -39,6 +40,7 @@ TEXTE = {
     "OUTGOING": "Ausgehender Anruf",
     "CONNECTED": "Aktives Gespräch",
     "CONFERENCE_ACTIVE": "Konferenz",
+    "CONFERENCE_INACTIVE": "Konferenz (inaktiv)",
     "HANGUP": "Beendet",
 }
 
@@ -141,7 +143,7 @@ class CallManager:
         called_number = call.calledNumber or "Unbekannt"
 
         peername = SipClient.instance().peername
-        for peer, sip_call_id in zip(call.peerNames, call.sipCallIds):
+        for peer, sip_call_id in zip(call.peerNames or [], call.sipCallIds or []):
             if peername == peer and sip_call_id:
                 self._uci_to_sipcallid[call.id] = sip_call_id
                 self._sipcallid_to_ucicallid[sip_call_id] = call.id
@@ -159,7 +161,8 @@ class CallManager:
                 self._call_order.append(call.id)
         self._update_hoehrer_buttons()
 
-        self.log.emit("CALLSTATE", f"{call.state.value}: {caller_name} ({caller_number}) -> {called_name} ({called_number})  (call_id={call.id}, peerNames={call.peerNames}, conferenceRoomId={call.conferenceRoomId}, sipCallIds={call.sipCallIds})")
+        state = call.state.value if call.state else "?"
+        self.log.emit("CALLSTATE", f"{state}: {caller_name} ({caller_number}) -> {called_name} ({called_number})  (call_id={call.id}, peerNames={call.peerNames}, conferenceRoomId={call.conferenceRoomId}, sipCallIds={call.sipCallIds})")
 
         match call.state:
             case CallState.INCOMING:
@@ -320,13 +323,6 @@ class CallManager:
         self._resume_latest_held_call(exclude=call_id)
 
     def reject_incoming_call(self) -> bool:
-        """Weist den klingelnden Anruf ab; ein laufendes Gespräch bleibt unberührt.
-
-        Abgewiesen wird über UCI: Klingelt der Anruf parallel auf mehreren Telefonen
-        (z.B. Softphone und Tischtelefon), würde ein SIP-Hangup nur den Softphone-Zweig
-        beenden und die Anlage auf den anderen Telefonen weiterklingeln lassen.
-        Den SIP-Zweig beendet die Anlage dabei selbst.
-        """
         call_id = self._incoming_call_id()
         if call_id is None:
             self.log.emit("CALL", f"REJECT: no incoming call (states={dict(self._call_states)})")
@@ -342,20 +338,15 @@ class CallManager:
         w = self._scrollArea_aktive_telefonate.get_widget(call_id)
         if w is None:
             return
-        if hasattr(w, "toggle_mute"):
-            w.toggle_mute()
-        elif hasattr(w, "toolButton_mic"):
-            w.toolButton_mic.toggle()
-        elif hasattr(w, "me") and w.me and hasattr(w.me, "toolButton_mic"):
-            w.me.toolButton_mic.toggle()
+        w.toggle_mute()  # betätigt die eigene Mikrofon-Taste, das löst das Stummschalten aus
 
     def _get_sipcall(self, call_id: str) -> SipCall | None:
-        try:
-            sip_call_id = self._uci_to_sipcallid[call_id]
-            s_id = self._sip_to_sipcallid[sip_call_id]
-        except KeyError:
+        """SIP-Call zur UCI-Call-ID, oder None, wenn es keinen gibt oder der SIP-Client nicht läuft."""
+        sip_call_id = self._uci_to_sipcallid.get(call_id)
+        s_id = self._sip_to_sipcallid.get(sip_call_id) if sip_call_id is not None else None
+        if s_id is None or SipClient._instance is None:
             return None
-        return SipClient.instance().get_call(s_id)
+        return SipClient._instance.get_call(s_id)
 
     def _hold_call(self, call_id: str) -> None:
         sipcall = self._get_sipcall(call_id)
@@ -382,14 +373,13 @@ class CallManager:
         self.log.emit("CALL", f"ACCEPT CALL call_id={call_id}")
 
         if self._sip_registered:
-            try:
-                sip_call_id = self._uci_to_sipcallid[call_id]
-                s_id = self._sip_to_sipcallid[sip_call_id]
-                sipcall = SipClient.instance().get_call(s_id)
-                self.log.emit("CALL", f" that's SIP call {sipcall.getInfo()}")
-                if sipcall:
+            sipcall = self._get_sipcall(call_id)
+            if sipcall:
+                try:
                     sipcall.accept_call()
-            except:
+                except Exception as ex:
+                    self.log.emit("CALL", f"ACCEPT FAILED call_id={call_id}: {ex}")
+            else:
                 self.log.emit("CALL", f"CALL NOT FOUND call_id={call_id}")
         else:
             asyncio.ensure_future(UciClient.instance().accept(call_id))
@@ -398,18 +388,13 @@ class CallManager:
     def _hangup_call(self, call_id: str):
         self.log.emit("CALL", f"HANGUP CALL call_id={call_id}")
 
-        if self._sip_registered:
-            try:
-                sip_call_id = self._uci_to_sipcallid[call_id]
-                s_id = self._sip_to_sipcallid[sip_call_id]
-                sipcall = SipClient.instance().get_call(s_id)
-                self.log.emit("CALL", f" that's SIP call {sipcall.getInfo()}")
-                if sipcall:
-                    sipcall.safe_hangup()
-            except:
-                self.log.emit("CALL", f"CALL NOT FOUND call_id={call_id}, trying UCI.")
-                asyncio.ensure_future(UciClient.instance().hangup(call_id))
+        sipcall = self._get_sipcall(call_id) if self._sip_registered else None
+        if sipcall is not None:
+            self.log.emit("CALL", f" that's SIP call {sipcall.getId()}")
+            sipcall.safe_hangup()
         else:
+            if self._sip_registered:
+                self.log.emit("CALL", f"CALL NOT FOUND call_id={call_id}, trying UCI.")
             asyncio.ensure_future(UciClient.instance().hangup(call_id))
         self.log.emit("CALL", f"HANGUP {call_id}")
 
@@ -417,23 +402,17 @@ class CallManager:
         self.log.emit("CALL", f"MUTE CALL call_id={call_id} muted={mute}")
 
         if self._sip_registered:
-            try:
-                sip_call_id = self._uci_to_sipcallid[call_id]
-                s_id = self._sip_to_sipcallid[sip_call_id]
-                sipcall = SipClient.instance().get_call(s_id)
-                self.log.emit("CALL", f" that's SIP call {sipcall.getInfo()}")
-                if sipcall:
-                    sipcall.set_muted(mute)
-            except:
+            sipcall = self._get_sipcall(call_id)
+            if sipcall is not None:
+                self.log.emit("CALL", f" that's SIP call {sipcall.getId()}")
+                sipcall.set_muted(mute)
+            else:
                 self.log.emit("CALL", f"CALL NOT FOUND call_id={call_id}")
         self.mute_changed.emit(mute)
 
     def _on_dialpad_clicked(self, call_id: str, digits: str):
         self.log.emit("CALL", f"DIALPAD CLICKED: {call_id} {digits}")
-        sip_call_id = self._uci_to_sipcallid[call_id]
-        s_id = self._sip_to_sipcallid[sip_call_id]
-        sipcall = SipClient.instance().get_call(s_id)
-        self.log.emit("CALL", f" that's SIP call {sipcall.getInfo()}")
+        sipcall = self._get_sipcall(call_id)
         if sipcall:
             sipcall.send_dtmf(digits)
             self.log.emit("CALL", f"  SIP DTMF {digits}")
@@ -502,13 +481,13 @@ class CallManager:
 
     def _on_call_selected(self, call_id: str, w: "CallFrameWidget"):
         self.log.emit("CALL", f"SWITCH call_id={call_id}")
+        sipcall = self._get_sipcall(call_id)
+        if sipcall is None:
+            self.log.emit("CALL", f"FAILED TO SWITCH TO CALL {call_id}: no SIP call")
+            return
+        self.log.emit("CALL", f" that's SIP call {sipcall.getId()}")
         try:
-            sip_call_id = self._uci_to_sipcallid[call_id]
-            s_id = self._sip_to_sipcallid[sip_call_id]
-            sip_client = SipClient.instance()
-            sipcall = sip_client.get_call(s_id)
-            self.log.emit("CALL", f" that's SIP call {sipcall.getInfo()}")
-            sip_client.switch_call(sipcall)
+            SipClient.instance().switch_call(sipcall)
             self.log.emit("CALL SWITCH", f"CALL SELECTED: {call_id}")
         except Exception as ex:
             self.log.emit("CALL", f"FAILED TO SWITCH TO CALL {call_id}: {ex}")
@@ -698,13 +677,16 @@ class ConferenceParticipantWidget(QWidget):
     conference_hangup_clicked = Signal()
     log = Signal(str, str)
 
-    def __init__(self, parent: QWidget | None = None, is_self: bool = False, is_admin: bool = False, im_admin: bool = False):
+    def __init__(self,
+                 parent: QWidget,
+                 ccall: ConferenceCall,
+                 is_self: bool = False,
+                 ):
         super().__init__(parent)
+        self.ccall = ccall
         self.is_self = is_self
-        self.is_admin = is_admin
-        self.im_admin = im_admin
-        self.ccall = ConferenceCall()
         self._setup_ui()
+        self.update_conference_data(self.ccall)
 
     def _setup_ui(self):
         self.horizontalLayout = QHBoxLayout()
@@ -732,7 +714,7 @@ class ConferenceParticipantWidget(QWidget):
         button_layout.setContentsMargins(0, 0, 0, 0)
         button_layout.setSpacing(6)
 
-        if self.is_admin:
+        if self.ccall.admin:
             self.label_admin = QLabel()
             self.label_admin.setPixmap(QPixmap(u":/SF/crown.svg").scaled(25, 25))
             button_layout.addWidget(self.label_admin, alignment=Qt.AlignmentFlag.AlignBottom)
@@ -770,7 +752,7 @@ class ConferenceParticipantWidget(QWidget):
         self.toolButton_want_to_talk.clicked.connect(self._on_want_to_talk_clicked)
         button_layout.addWidget(self.toolButton_want_to_talk, alignment=Qt.AlignmentFlag.AlignBottom)
 
-        if self.is_self and self.is_admin:
+        if self.is_self and self.ccall.admin:
             self.line_2 = QFrame()
             self.line_2.setFrameShape(QFrame.Shape.VLine)
             self.line_2.setFrameShadow(QFrame.Shadow.Sunken)
@@ -792,14 +774,14 @@ class ConferenceParticipantWidget(QWidget):
             self.toolButton_mic_conf.clicked.connect(self._on_mute_conf_clicked)
             button_layout.addWidget(self.toolButton_mic_conf, alignment=Qt.AlignmentFlag.AlignBottom)
 
-        if self.is_self or self.im_admin:
+        if self.is_self or self.ccall.admin:
             self.toolButton_hangup = QToolButton()
             self.toolButton_hangup.setIcon(QIcon(u":/SF/call_end.svg"))
             self.toolButton_hangup.setIconSize(QSize(36, 36))
             self.toolButton_hangup.clicked.connect(self._on_participant_hangup_clicked)
             button_layout.addWidget(self.toolButton_hangup, alignment=Qt.AlignmentFlag.AlignBottom)
 
-        if self.is_self and self.im_admin:
+        if self.is_self and self.ccall.admin:
             self.toolButton_end_conference = QToolButton()
             self.toolButton_end_conference.setIcon(QIcon(u":/SF/adaptive_audio_mic_off.svg"))
             self.toolButton_end_conference.setIconSize(QSize(48, 48))
@@ -811,8 +793,8 @@ class ConferenceParticipantWidget(QWidget):
         self.horizontalLayout.setStretch(1, 1)
         self.setLayout(self.horizontalLayout)
 
-    def update_conference_data(self, ccall: ConferenceCall, its_me: bool = False, im_admin: bool = False):
-        self.log.emit("CONF_UPDATE", f"{its_me=} {im_admin=} {ccall}")
+    def update_conference_data(self, ccall: ConferenceCall):
+        self.log.emit("CONF_UPDATE", f"{ccall}")
         self.ccall.id = ccall.id
         if self.ccall.name != ccall.name:
             self.ccall.name = ccall.name
@@ -889,10 +871,11 @@ class CallFrameWidget(QWidget):
         self.call_id = call.id
         self.room_id = None
         self.account_id = UciClient.instance().account_id
-        self.im_admin = False
         self.is_conference = False
         self.me: CallWidget | None = None
         self.participants: dict[str, ConferenceParticipantWidget] = {}
+
+        self.log.emit("ACTIVECALL", f"NEW_CALLFRAME, my account_id={self.account_id}")
 
         self._setup_ui()
         self.update_call_data(call)
@@ -939,22 +922,19 @@ class CallFrameWidget(QWidget):
         self._opacity_effect.setOpacity(0.55 if held else 1.0)
 
     def toggle_mute(self):
-        if self.me and hasattr(self.me, "toolButton_mic"):
+        if self.me:
             self.me.toolButton_mic.toggle()
         elif self.is_conference:
             for p_w in self.participants.values():
-                if p_w.is_self and hasattr(p_w, "toolButton_mic"):
-                    p_w.toolButton_mic.toggle()
+                if p_w.is_self:
+                    p_w.toolButton_mic.click()  # hängt an clicked, toggle() würde nur das Symbol ändern
                     break
 
-    #def set_selected(self, selected: bool):
-    #    print(f"XXX set_selected called on {self.call_id}: {selected}")
-
     def update_call_data(self, call: Call):
-        icon_path = ICONS.get(call.state if call.state else "CONNECTED")
+        icon_path = ICONS.get(call.state, ICONS["CONNECTED"])
         self.label_anruficon.setPixmap(QPixmap(icon_path).scaled(16, 16))
 
-        anruftext = TEXTE[call.state] if call.state else "Anruf"
+        anruftext = TEXTE.get(call.state, "Anruf")
         self.label_anruftext.setText(anruftext)
 
         if call.state == CallState.CONFERENCE_ACTIVE:
@@ -971,9 +951,6 @@ class CallFrameWidget(QWidget):
                 self.log.emit("CONFERENCE", f"ACTIVE participants: {len(ccalllist)}")
                 for num, ccall in enumerate(ccalllist):
                     self.log.emit("CONFERENCE", f" participant {num}: {ccall.name} ({ccall.number}) - account={ccall.accountId}, ccall_id={ccall.id}")
-                    if ccall.accountId == self.account_id:
-                        self.log.emit("CONFERENCE", f" That's me! Admin: {ccall.admin}")
-                        self.im_admin = ccall.admin
 
                     if ccall.id not in self.participants:
                         participants_new.append(ccall.id)
@@ -999,7 +976,7 @@ class CallFrameWidget(QWidget):
 
                 for ccall in ccalllist:
                     if ccall.id in participants_new:
-                        self._add_conference_participant(ccall, ccall.accountId == self.account_id)
+                        self._add_conference_participant(ccall)
                         self.participant_joined.emit(ccall.name)
 
             asyncio.ensure_future(_fetch_and_process(call.conferenceRoomId))
@@ -1021,7 +998,9 @@ class CallFrameWidget(QWidget):
             # someone came late, add it
             self._add_conference_participant(ccall)
 
-        w = self.participants[ccall.id]
+        w = self.participants.get(ccall.id)
+        if w is None:
+            return
         if ccall.state == CallState.HANGUP:
             self.log.emit("ACTIVECALLWIDGET", f"removing conference participant: {ccall.id} - {ccall.name}{' (ADMIN)' if ccall.admin else ''}")
             w = self.participants[ccall.id]
@@ -1037,10 +1016,11 @@ class CallFrameWidget(QWidget):
             w.deleteLater()
             self.participant_left.emit(ccall.name)
         else:
-            w.update_conference_data(ccall, ccall.accountId == self.account_id, self.im_admin)
+            w.update_conference_data(ccall)
 
-    def _add_conference_participant(self, ccall: ConferenceCall, put_on_top: bool = False):
-        w = ConferenceParticipantWidget(self, ccall.accountId == self.account_id, ccall.admin, self.im_admin)
+    def _add_conference_participant(self, ccall: ConferenceCall):
+        itsme = self.account_id == int(ccall.accountId) if ccall.accountId else False
+        w = ConferenceParticipantWidget(self, ccall, itsme)
         w.listening_clicked.connect(self._on_participant_listening_clicked)
         w.mute_clicked.connect(self._on_participant_mute_clicked)
         w.want_to_talk_clicked.connect(self._on_participant_want_to_talk_clicked)
@@ -1049,13 +1029,12 @@ class CallFrameWidget(QWidget):
         w.conference_mute_clicked.connect(self._on_conference_mute_clicked)
         w.conference_hangup_clicked.connect(self._on_conference_hangup_clicked)
         w.log.connect(self.log)
-        w.update_conference_data(ccall, ccall.accountId == self.account_id, self.im_admin)
         self.participants[ccall.id] = w
-        if put_on_top:
+        if ccall.accountId == self.account_id:  # put me on top
             self.teilnehmer_layout.insertWidget(0, w)
         else:
             self.teilnehmer_layout.addWidget(w)
-        self.log.emit("ACTIVECALLWIDGET", f"new conference participant: {ccall.id} - {ccall.name}{' (ADMIN)' if ccall.admin else ''}")
+        self.log.emit("ACTIVECALLWIDGET", f"new conference participant: {ccall.id} - {ccall.name}{' (ADMIN)' if ccall.admin else ''}{' (ME!)' if ccall.accountId == self.account_id else ''}")
 
     def _update_dauer_label(self):
         elapsed = self._start_time.secsTo(QDateTime.currentDateTime())

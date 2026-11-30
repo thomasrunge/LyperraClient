@@ -557,7 +557,7 @@ Telefonate</string>
          <number>0</number>
         </property>
         <property name="currentIndex">
-         <number>5</number>
+         <number>2</number>
         </property>
         <widget class="QWidget" name="page_avatar">
          <layout class="QVBoxLayout" name="verticalLayout_6">
@@ -775,8 +775,8 @@ Telefonate</string>
               <rect>
                <x>0</x>
                <y>0</y>
-               <width>96</width>
-               <height>26</height>
+               <width>677</width>
+               <height>803</height>
               </rect>
              </property>
              <layout class="QVBoxLayout" name="verticalLayout_18">
@@ -847,8 +847,8 @@ Telefonate</string>
                    <rect>
                     <x>0</x>
                     <y>0</y>
-                    <width>96</width>
-                    <height>26</height>
+                    <width>137</width>
+                    <height>375</height>
                    </rect>
                   </property>
                   <layout class="QVBoxLayout" name="verticalLayout_19">
@@ -893,8 +893,8 @@ Telefonate</string>
                    <rect>
                     <x>0</x>
                     <y>0</y>
-                    <width>96</width>
-                    <height>26</height>
+                    <width>137</width>
+                    <height>373</height>
                    </rect>
                   </property>
                   <layout class="QVBoxLayout" name="verticalLayout_20">
@@ -1156,8 +1156,8 @@ Telefonate</string>
                   <rect>
                    <x>0</x>
                    <y>0</y>
-                   <width>96</width>
-                   <height>26</height>
+                   <width>98</width>
+                   <height>28</height>
                   </rect>
                  </property>
                  <layout class="QVBoxLayout" name="verticalLayout_17">
@@ -1391,8 +1391,8 @@ Telefonate</string>
                   <rect>
                    <x>0</x>
                    <y>0</y>
-                   <width>184</width>
-                   <height>602</height>
+                   <width>202</width>
+                   <height>590</height>
                   </rect>
                  </property>
                  <layout class="QFormLayout" name="formLayout_2">
@@ -2100,7 +2100,7 @@ Telefonate</string>
                </font>
               </property>
               <property name="text">
-               <string>Auto-Abwesend (Abschalten mit &quot;0&quot;, NUR WINDOWS!)</string>
+               <string>Auto-Abwesend (Abschalten mit &quot;0&quot;, nur Windows oder X11 mit xprintidle installiert!)</string>
               </property>
              </widget>
             </item>

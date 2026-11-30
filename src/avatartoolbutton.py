@@ -130,7 +130,7 @@ class AvatarToolButton(QToolButton):
     def _current_avatar_pixmap(self) -> QPixmap | None:
         return self._pixmap
 
-    def get_funtion_key_state(self, function_key_type: FunctionKeyType) -> None:
+    def set_funktion_key_type(self, function_key_type: FunctionKeyType) -> None:
         self._function_key_type = function_key_type
         if function_key_type in (FunctionKeyType.BUSY_LAMP_FIELD, FunctionKeyType.QUICK_DIAL):
             self.set_avatar_shape(AvatarShape.ROUND)

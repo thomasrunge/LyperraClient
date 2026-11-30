@@ -2,7 +2,10 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import getpass
 import keyring
+import platform
+import re
 
 
 def format_duration(duration: int) -> str:
@@ -18,6 +21,17 @@ def keyring_available() -> bool:
         return not isinstance(keyring.get_keyring(), keyring.backends.fail.Keyring)
     except Exception:
         return False
+
+def make_xmpp_resource(resource: str) -> str:
+    parts = [resource, platform.node()]
+    try:
+        username = getpass.getuser()
+    except OSError:
+        username = ""
+    if username:
+        parts.append(username)
+    return re.sub(r"[^\w.-]", "_", "-".join(parts))
+
 
 LICENSE = """
 

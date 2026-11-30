@@ -5,16 +5,16 @@
 import asyncio
 
 from PySide6.QtCore import Signal, QSize, QTimer, QDateTime
-from PySide6.QtGui import QIcon, QPixmap
-from PySide6.QtWidgets import QWidget, QHBoxLayout, QVBoxLayout, QLabel, QToolButton
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QToolButton
 
-from avatartoolbutton import AvatarToolButton
+from contactwidgetbase import ContactWidgetBase
 from uciclient import UciClient
 from utils import format_duration
-from uci_types import ChatPresence, FunctionKey, FunctionKeyType, FunctionKeyState
+from uci_types import FunctionKey, FunctionKeyType, FunctionKeyState
 
 
-class FunctionKeyWidget(QWidget):
+class FunctionKeyWidget(ContactWidgetBase):
     mail_clicked = Signal(str)
     chat_clicked = Signal(str)
     tel_clicked = Signal(str)
@@ -33,8 +33,9 @@ class FunctionKeyWidget(QWidget):
     }
 
     def __init__(self, key: FunctionKey):
-        super().__init__()
+        super().__init__(4, (2, 2, 2, 2))
 
+        self._key = key
         self._status_text1: str = ""
         self._status_text2: str = ""
         self._start_time: QDateTime | None = None
@@ -42,30 +43,14 @@ class FunctionKeyWidget(QWidget):
         self._timer.setInterval(1000)
         self._timer.timeout.connect(self._update_status_label)
 
-        h_layout = QHBoxLayout()
-        h_layout.setSpacing(4)
-        h_layout.setContentsMargins(2, 2, 2, 2)
-
-        self.toolButton_avatar = AvatarToolButton()
-        self.toolButton_avatar.setEnabled(False)
-        h_layout.addWidget(self.toolButton_avatar)
-
-        v_layout = QVBoxLayout()
-
-        self.label_name = QLabel()
-        v_layout.addWidget(self.label_name)
-
         self.label_status1 = QLabel()
         self.label_status2 = QLabel()
         font = self.label_status1.font()
         font.setPointSize(font.pointSize() - 2)
         self.label_status1.setFont(font)
         self.label_status2.setFont(font)
-        v_layout.addWidget(self.label_status1)
-        v_layout.addWidget(self.label_status2)
-        v_layout.setSpacing(0)
-
-        h_layout.addLayout(v_layout)
+        self._info_layout.addWidget(self.label_status1)
+        self._info_layout.addWidget(self.label_status2)
 
         h2_layout = QHBoxLayout()
 
@@ -114,30 +99,19 @@ class FunctionKeyWidget(QWidget):
                 lambda checked=False, fki=key.id: self.button_clicked.emit(fki))
             self.toolButton_avatar.setEnabled(True)
 
-        h_layout.addLayout(h2_layout)
-        h_layout.setStretch(1, 1)
-
-        self.setLayout(h_layout)
+        self._h_layout.addLayout(h2_layout)
 
         self.update_status(key)
 
     def update_status(self, key: FunctionKey):
+        self._key = key
+        self.load_avatar(key)
         if key.type in self.ICONS:
             icon_avatar = QIcon()
             icon_avatar.addFile(self.ICONS[key.type], QSize(), QIcon.Mode.Normal, QIcon.State.Off)
             self.toolButton_avatar.setIcon(icon_avatar)
-        bildname = key.imageHash or key.userState.avatarHash
-        if bildname:
-            p = UciClient.instance().get_avatar_path(bildname)
-            if p:
-                bild = QPixmap()
-                if not bild.load(str(p)):
-                    bild = None
-                self.toolButton_avatar.set_avatar_pixmap(bild)
-        self.toolButton_avatar.get_funtion_key_state(key.type)
-        self.toolButton_avatar.set_function_key_state(key.state)
-        self.toolButton_avatar.set_chat_state(key.userState.chatPresence)
-        self.toolButton_avatar.set_do_not_disturb(key.userState.doNotDisturbSetting)
+        self.toolButton_avatar.set_funktion_key_type(key.type)
+        self.apply_key_state(key)
 
         self.set_name(key.name)
 
@@ -169,9 +143,6 @@ class FunctionKeyWidget(QWidget):
                 self._start_time = None
                 self.set_meldung(key.userState.chatPresenceMessage if key.userState.chatPresenceMessage else "", "")
 
-    def set_name(self, name: str):
-        self.label_name.setText(name)
-
     def set_meldung(self, info1: str, info2: str):
         if not info2:
             self.setToolTip(info1)
@@ -182,6 +153,11 @@ class FunctionKeyWidget(QWidget):
 
         self._update_status_label()
 
+    def apply_key_state(self, key: FunctionKey):
+        self.toolButton_avatar.set_function_key_state(key.state)
+        self.toolButton_avatar.set_chat_state(key.userState.chatPresence)
+        self.toolButton_avatar.set_do_not_disturb(key.userState.doNotDisturbSetting)
+
     def _update_status_label(self):
         self.label_status1.setText(self._status_text1)
 
@@ -190,16 +166,9 @@ class FunctionKeyWidget(QWidget):
             return
 
         elapsed_secs = self._start_time.secsTo(QDateTime.currentDateTime())
-        self.label_status2.setText(f"{self._status_text2} {format_duration(elapsed_secs)}")
+        self.label_status2.setText(
+            f"{self._status_text2} {format_duration(elapsed_secs)}"
+        )
 
-    def setAvatarPixmap(self, bild: QPixmap | None):
-        self.toolButton_avatar.set_avatar_pixmap(bild)
-
-    def setBlfStatus(self, key_state: FunctionKeyState):
-        self.toolButton_avatar.set_function_key_state(key_state)
-
-    def setChatStatus(self, chat_state: ChatPresence):
-        self.toolButton_avatar.set_chat_state(chat_state)
-
-    def setDoNotDisturb(self, dnd: bool):
-        self.toolButton_avatar.set_do_not_disturb(dnd)
+    def get_function_key(self) -> FunctionKey:
+        return self._key

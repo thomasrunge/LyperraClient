@@ -100,7 +100,6 @@ class AnimatedStackedWidget(QStackedWidget):
         super().hideEvent(event)
 
     def resizeEvent(self, event) -> None:
-        # Geometry driven by hand does not survive a resize, so land first.
         self._settle()
         super().resizeEvent(event)
 
@@ -203,7 +202,6 @@ class AnimatedStackedWidget(QStackedWidget):
         self._ignore_finished = False
 
     def _settle(self) -> None:
-        """End any running slide and leave the current page in its place."""
         self._stop_animation()
         self._pending = None
         was_animating = self._animating

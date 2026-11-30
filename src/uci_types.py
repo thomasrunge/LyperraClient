@@ -163,6 +163,15 @@ class TelephonyState(str, Enum):
     QUEUE_PAUSE = "QUEUE_PAUSE"
 
 
+# API-Doku: https://api.starface.de/uci-3.0.5/de/starface/integration/uci/java/v30/types/UserDataSearchType.html
+class UserDataSearchType(str, Enum):
+    SearchByName = "SearchByName"
+    SearchByEmail = "SearchByEmail"
+    SearchByPhoneNumber = "SearchByPhoneNumber"
+    SearchByJabberId = "SearchByJabberId"
+    SearchByAccountId = "SearchByAccountId"
+
+
 # API-Doku: https://api.starface.de/uci-3.0.5/de/starface/integration/uci/java/v30/values/CallListEntryProperties.html
 class CallListEntryProperties(str, Enum):
     id = "id"
@@ -414,3 +423,62 @@ class SoftPhoneSetting(BaseModel):
     softPhoneId: str | None = None
     codecs: str | None = None
     natType: SoftPhoneNatType | None = None
+
+# API-Doku: https://api.starface.de/uci-3.0.5/de/starface/integration/uci/java/v30/types/UserData.html
+class UserData(BaseModel):
+    accountId: int = 0
+    jabberId: str | None = None
+    firstName: str | None = None
+    lastName: str | None = None
+    email: str | None = None
+    primaryInternalNumberId: int | None = None
+    primaryExternalNumberId: int | None = None
+    phoneNumbers: list["UserPhoneNumber"] | None = None
+
+# API-Doku: https://api.starface.de/uci-3.0.5/de/starface/integration/uci/java/v30/types/UserPhoneNumber.html
+class UserPhoneNumber(BaseModel):
+    telephoneNumberId: int = 0
+    isInternalNumber: bool = False
+    isFaxNumber: bool = False
+    phoneNumber: str | None = None
+    localPrefix: str | None = None
+    nationalPrefix: str | None = None
+
+class XmppMessage(BaseModel):
+    jid: str
+    resource: str | None = None
+    to: str | None = None
+    body: str = Field(repr=False)  # Chat-Inhalt nicht in str()/repr(), damit er nicht im Log landet
+    type: str
+    thread: str | None = None
+    id: str | None = None
+    timestamp: datetime
+    external_id: str | None = None
+    is_own: bool = False
+
+class XmppShow(str, Enum):
+    AVAILABLE = "available"
+    CHAT = "chat"
+    AWAY = "away"
+    XA = "xa"
+    DND = "dnd"
+    UNAVAILABLE = "unavailable"
+
+    def to_chat_presence(self) -> ChatPresence:
+        mapping = {
+            XmppShow.AVAILABLE: ChatPresence.AVAILABLE,
+            XmppShow.CHAT: ChatPresence.FREE_FOR_CHAT,
+            XmppShow.AWAY: ChatPresence.AWAY,
+            XmppShow.XA: ChatPresence.EXTENDED_AWAY,
+            XmppShow.DND: ChatPresence.DO_NOT_DISTURB,
+            XmppShow.UNAVAILABLE: ChatPresence.UNAVAILABLE,
+        }
+        return mapping[self]
+
+class XmppStatus(BaseModel):
+    jid: str
+    resource: str
+    show: XmppShow
+    status: str | None = None
+    priority: int = 0
+    timestamp: datetime

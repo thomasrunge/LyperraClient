@@ -13,7 +13,7 @@ are required to build an own softphone client.
 
 As Python is my preferred language, I decided to write a Python client for Starface PBX. It is far from complete,
 it just serves my needs: normal calls, including searching the company phone book, displaying state of colleagues,
-chat and an occasional conference call.
+chat (no group chats) and an occasional conference call.
 
 The client is based on [Python 3](https://www.python.org/), [pjsua2](https://docs.pjsip.org/en/latest/pjsua2/intro.html) as
 [SIP stack](https://en.wikipedia.org/wiki/Session_Initiation_Protocol),
@@ -21,7 +21,8 @@ and the great [QT cross-platform application development framework](https://www.
 it's Python version [PySide6](https://doc.qt.io/qtforpython-6/). Because of Python we are kind of cross platform as
 well. My main target is Linux, but it should work on Windows, MacOS or the BSDs as well. Biggest problem is that you have
 to manually compile `pjsua2` with TLS support, which is easy on Linux but a PITA on Windows. I didn't even try
-after reading that documentation. All other dependencies are available via `pip` on the major platforms.
+a local compile after reading that documentation. But I managed to configure an Action build workflow on GitHub.
+Grab your build there. All other dependencies are available via `pip` on the major platforms.
 
 
 ### Installation

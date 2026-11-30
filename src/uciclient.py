@@ -6,26 +6,28 @@
 import asyncio
 import base64
 from enum import Enum, auto
-import getpass
 import hashlib
+import ssl
 import uuid
 import xml.etree.ElementTree as ET
-from datetime import datetime, timedelta, time
+from datetime import datetime, timedelta, time, timezone
 from pathlib import Path
-import platform
 from typing import Any
 
 from PySide6 import QtCore
-from slixmpp import ClientXMPP
-from slixmpp.stanza import Iq
+from slixmpp import JID, ClientXMPP
+from slixmpp.exceptions import IqError
+from slixmpp.stanza import Iq, StreamError
 from slixmpp.xmlstream.handler import Callback
 from slixmpp.xmlstream.matcher import MatchXPath
 
+import uci_types
+import utils
 from uci_types import (Call, CallInfo, CallList, CallListEntry, CallListEntryDirection, CallListEntryResult,
-                       ConferenceCall, GroupRestriction,
-                       GroupSetting, FunctionKey, FunctionKeyType, Image, UserState, OrderDirection,
-                       RedirectSetting, SoftPhoneSetting, SoftPhoneConfig, SoftPhoneRegistrationInfo, SoftPhoneNatType,
-                       CallListEntryProperties, PhoneNumber, MessageWaitingIndicationInfo)
+                       ConferenceCall, GroupRestriction, GroupSetting, FunctionKey, FunctionKeyType, Image,
+                       UserState, OrderDirection, RedirectSetting, SoftPhoneSetting, SoftPhoneConfig,
+                       SoftPhoneRegistrationInfo, SoftPhoneNatType, CallListEntryProperties, PhoneNumber,
+                       MessageWaitingIndicationInfo, UserData, UserDataSearchType)
 
 # based on Java-Demo-Client (https://knowledge.starface.de/pages/viewpage.action?pageId=46564626)
 # and API description (https://api.starface.de/)
@@ -33,7 +35,9 @@ from uci_types import (Call, CallInfo, CallList, CallListEntry, CallListEntryDir
 RPC_NS = "jabber:iq:rpc"
 UCI_SERVER_USER = "starface.xmpp.uci"
 UCI_SERVER_RESOURCE = "STARFACE"
-
+# Wie beim Original-Client (HTTP/2-Ping 25 s / 10 s): tote Verbindung nach ~35 s erkennen
+KEEPALIVE_INTERVAL = 25.0
+KEEPALIVE_TIMEOUT = 10.0
 
 class Period(Enum):
     ALL = auto()
@@ -51,10 +55,8 @@ class CallPresets(Enum):
 EPOCH = datetime(1970, 1, 1, 0, 0, 0)
 FAR_FUTURE = datetime(2099, 12, 31, 23, 59, 59)
 
-
 def _local(tag: str) -> str:
     return tag.split("}")[-1] if "}" in tag else tag
-
 
 def xmlrpc_value(obj: Any) -> ET.Element:
     val = ET.Element("value")
@@ -86,7 +88,6 @@ def xmlrpc_value(obj: Any) -> ET.Element:
     else:
         ET.SubElement(val, "string").text = str(obj)
     return val
-
 
 def parse_xmlrpc_value(value_el: ET.Element | None) -> Any:
     if value_el is None:
@@ -129,7 +130,6 @@ def parse_xmlrpc_value(value_el: ET.Element | None) -> Any:
         return result
     return child.text or ""
 
-
 def parse_method_response(query_el: ET.Element):
     mr = next((c for c in query_el if _local(c.tag) == "methodResponse"), None)
     if mr is None:
@@ -146,7 +146,6 @@ def parse_method_response(query_el: ET.Element):
         return True, None
     val = next((c for c in param if _local(c.tag) == "value"), None)
     return True, parse_xmlrpc_value(val)
-
 
 def parse_method_call(query_el: ET.Element):
     mc = next((c for c in query_el if _local(c.tag) == "methodCall"), None)
@@ -169,7 +168,6 @@ def parse_method_call(query_el: ET.Element):
             args.append(parse_xmlrpc_value(val))
     return method, args
 
-
 class _UciSignals(QtCore.QObject):
     connected = QtCore.Signal()
     disconnected = QtCore.Signal(object)
@@ -179,58 +177,16 @@ class _UciSignals(QtCore.QObject):
     function_key_state_changed = QtCore.Signal(object)
     call_state_changed = QtCore.Signal(object)
     new_call_entry = QtCore.Signal(object)
-    user_state_changed = QtCore.Signal(object)
+    user_state_changed = QtCore.Signal(object, bool)
     conference_state_changed = QtCore.Signal(object)
     group_settings_changed = QtCore.Signal(object)
     redirect_settings_changed = QtCore.Signal(object)
     phones_changed = QtCore.Signal(object)
     primary_phone_changed = QtCore.Signal(str)
-    chat_message_received = QtCore.Signal(str, str)
     avatar_ready = QtCore.Signal(str, object)
     soft_phone_registered = QtCore.Signal(object)
     connection_reset = QtCore.Signal()
     log = QtCore.Signal(str, str)
-
-
-class PresenceClient(ClientXMPP):
-    def __init__(self, jid: str, password: str, signals: _UciSignals, on_message=None):
-        super().__init__(jid, password)
-        self._signals = signals
-        self.on_message = on_message
-        self.use_starttls = True
-        self.force_starttls = True
-        self.add_event_handler("session_start", self._on_session_start)
-        self.add_event_handler("disconnected", self._on_disconnected)
-        self.add_event_handler("message", self._on_xmpp_message)
-
-    def _emit(self, tag: str, msg: str):
-        self._signals.log.emit(tag, msg)
-
-    async def _on_session_start(self, _event):
-        self._emit("PRESENCE", f"connected as {self.boundjid.full}")
-        try:
-            await self.get_roster()
-        except Exception:
-            pass
-        self.send_presence(ppriority="5")
-        self._emit("PRESENCE", "initial presence sent")
-
-    def _on_disconnected(self, event):
-        self._emit("PRESENCE", f"disconnected: {event}")
-
-    def set_presence(self, show: str | None = None, status: str = "", priority: int = 5):
-        presence = self.make_presence(
-            pshow=show,
-            pstatus=status,
-            ppriority=str(priority),
-        )
-        presence.send()
-        self._emit("PRESENCE", f"set show={show} status={status} priority={priority}")
-
-    def _on_xmpp_message(self, msg) -> None:
-        if self.on_message:
-            self.on_message(msg)
-
 
 class UciClient(ClientXMPP):
     # STARFACE-UCI over XMPP (XEP-0009).
@@ -247,17 +203,20 @@ class UciClient(ClientXMPP):
         port: int = 5222,
         avatar_dir: str | Path = "avatars",
     ):
+        resource = utils.make_xmpp_resource(resource)
         jid = f"uci-{login_id}@{domain}/{resource}"
         super().__init__(jid, password)
         UciClient._instance = self
 
+        self.resource = resource
         self.login_id = login_id
         self.domain = domain
         self.server_host = server
         self.server_port = port
         self.server_jid = f"{UCI_SERVER_USER}@{domain}/{UCI_SERVER_RESOURCE}"
+        self._server_bare_jid = JID(self.server_jid).bare
         self.avatar_dir = Path(avatar_dir)
-        self.account_id = ""
+        self.account_id: int | None = None
 
         self._signals = _UciSignals()
         self.server_connected = self._signals.connected
@@ -274,7 +233,6 @@ class UciClient(ClientXMPP):
         self.redirect_settings_changed = self._signals.redirect_settings_changed
         self.phones_changed = self._signals.phones_changed
         self.primary_phone_changed = self._signals.primary_phone_changed
-        self.chat_message_received = self._signals.chat_message_received
         self.avatar_ready = self._signals.avatar_ready
         self.soft_phone_registered = self._signals.soft_phone_registered
         self.connection_reset = self._signals.connection_reset
@@ -282,21 +240,23 @@ class UciClient(ClientXMPP):
 
         self.avatar_cache: dict[str, Path] = {}
         self._ready = False
+        self._session_started = False
+        self._stopping = False
+        self._stream_error_condition: str | None = None
+        self._keepalive_task: asyncio.Task | None = None
 
         self.avatar_dir.mkdir(parents=True, exist_ok=True)
         self._scan_existing_avatars()
 
-        self._presence_client: PresenceClient | None = None
-        self._presence_password = password
-
-        self._presence_resource = f"{resource}-{platform.node()}-{getpass.getuser()}"
+        self.register_plugin("xep_0030")
+        self.register_plugin("xep_0199")
 
         self.use_starttls = True
         self.force_starttls = True
 
         self.add_event_handler("session_start", self._on_session_start)
         self.add_event_handler("disconnected", self._on_disconnected)
-        self.add_event_handler("message", self._on_xmpp_message)
+        self.add_event_handler("stream_error", self._on_stream_error)
 
         self.register_handler(
             Callback(
@@ -319,24 +279,19 @@ class UciClient(ClientXMPP):
             self.connect()
 
     def stop(self) -> None:
+        self._stopping = True
+
         async def _stop():
             try:
                 if self.is_connected() and self._ready:
                     await self.rpc_call("ucp.v30.requests.connection.logout")
-            except:
+            except Exception:
                 pass
-            if self._presence_client is not None:
-                try:
-                    await self._presence_client.disconnect()
-                except:
-                    pass
             await self.disconnect()
 
         if self.loop and self.loop.is_running():
             asyncio.ensure_future(_stop(), loop=self.loop)
         else:
-            if self._presence_client is not None:
-                self._presence_client.disconnect()
             self.disconnect()
 
     def _emit_log(self, tag: str, msg: str) -> None:
@@ -347,6 +302,7 @@ class UciClient(ClientXMPP):
         self.error_occurred.emit(msg)
 
     async def _on_session_start(self, _event) -> None:
+        self._session_started = True
         self._emit_log("SESSION", f"connected as {self.boundjid.full}")
 
         try:
@@ -388,26 +344,42 @@ class UciClient(ClientXMPP):
             await self._load_own_function_keys()
             await self._load_active_calls()
 
-            real_jid = f"{self.login_id}@{self.domain}/{self._presence_resource}"
-            self._presence_client = PresenceClient(
-                real_jid,
-                self._presence_password,
-                self._signals,
-                on_message=self._on_xmpp_message,
-            )
-            await self._presence_client.connect((self.server_host, self.server_port))
-
             self._ready = True
             self._emit_log("READY", "Client ready!")
             self.ready.emit()
 
-            self.loop.create_task(self._keepalive_loop())
+            self._keepalive_task = self.loop.create_task(self._keepalive_loop())
         except Exception as ex:
             self._emit_error(f"{type(ex).__name__}: {ex}")
             await self.disconnect()
 
+    def _on_stream_error(self, error: StreamError) -> None:
+        self._stream_error_condition = error["condition"]
+        self._emit_log("STREAM ERROR", str(error["condition"]))
+
     def _on_disconnected(self, event) -> None:
+        established = self._ready or self._session_started
+        tls_record_mac_error = (
+            isinstance(event, ssl.SSLError)
+            and "DECRYPTION_FAILED_OR_BAD_RECORD_MAC" in str(event)
+        )
+        taken_over = (
+            not self._stopping
+            and established
+            and (
+                self._stream_error_condition == "conflict"
+                or tls_record_mac_error
+            )
+        )
         self._ready = False
+        self._session_started = False
+        self._stream_error_condition = None
+        task, self._keepalive_task = self._keepalive_task, None
+        if task is not None and task is not asyncio.current_task():
+            task.cancel()
+        if taken_over:
+            self._emit_log("SESSION", "taken over by another LyperraClient")
+            self.connection_reset.emit()
         self._emit_log("DISCONNECTED", str(event))
         self.server_disconnected.emit(event)
 
@@ -441,17 +413,33 @@ class UciClient(ClientXMPP):
 
     async def _keepalive_loop(self) -> None:
         while self._ready:
-            await asyncio.sleep(60)
+            await asyncio.sleep(KEEPALIVE_INTERVAL)
             if not self._ready:
                 break
             try:
-                await self.rpc_call("ucp.v30.requests.connection.keepAlive")
-            except Exception as ex:
+                await self.rpc_call(
+                    "ucp.v30.requests.connection.keepAlive",
+                    timeout=KEEPALIVE_TIMEOUT,
+                )
+            except (IqError, RuntimeError) as ex:
+                # Der Server hat geantwortet (Fehler bzw. RPC-Fault), die Verbindung lebt
                 self._emit_log("KEEPALIVE ERROR", str(ex))
+            except Exception as ex:
+                # Keine Antwort (IqTimeout, Socket weg): Verbindung ist tot,
+                # z.B. nach VPN-Abbruch. Hart schliessen, damit "disconnected"
+                # feuert und der Reconnect in LyperraClient._on_tick greift.
+                if not self._ready or self._stopping:
+                    break
+                self._emit_log(
+                    "KEEPALIVE",
+                    f"keine Antwort ({type(ex).__name__}), Verbindung wird getrennt",
+                )
+                self.disconnect(wait=0.0, reason="Keepalive timeout")
+                break
 
     async def _load_own_state(self) -> None:
         data = await self.rpc_call("ucp.v30.requests.userState.getUserState")
-        self._handle_user_state(data)
+        self._handle_user_state(data, itsme=True)
 
     async def _load_own_groups(self) -> None:
         data = await self.rpc_call("ucp.v30.requests.group.getGroupSettings")
@@ -575,12 +563,9 @@ class UciClient(ClientXMPP):
         username = await self.rpc_call("ucp.v30.requests.userState.getUserName")
         return username
 
-    async def get_userstate(self, account_id: str) -> UserState:
-        data = await self.rpc_call("ucp.v30.requests.userState.getUserStatesByAccountId", [account_id,], False)
+    async def get_userstate(self, account_id: str | int, *, subscribe_to_user_state: bool = False) -> UserState:
+        data = await self.rpc_call("ucp.v30.requests.userState.getUserStatesByAccountId", [account_id,], subscribe_to_user_state)
         return UserState.model_validate(data[0])
-
-    def get_jabber_id(self) -> str:
-        return self._presence_client.boundjid.bare
 
     async def get_call_info_for_key(self, kid: str) -> list[CallInfo]:
         res = await self.rpc_call("ucp.v30.requests.functionKey.getCallInfoForKey",kid)
@@ -633,33 +618,18 @@ class UciClient(ClientXMPP):
             raise ValueError("call_id required")
         await self.rpc_call("ucp.v30.requests.call.hangupCall", call_id)
 
-    def _on_xmpp_message(self, msg) -> None:
-        if msg["type"] not in ("chat", "normal"):
-            return
-        text = msg["body"]
-        if not text:
-            return
-        jid = msg["from"].bare
-        self._emit_log("CHAT<-", f"{jid}: {text}")
-        self.chat_message_received.emit(jid, text)
+    async def search_user_data_by_name(self, search: str) -> list[UserData]:
+        search_type = [UserDataSearchType.SearchByName, ]
+        res = await self.rpc_call("ucp.v30.requests.account.searchUserData", search, search_type)
+        return [UserData.model_validate(item) for item in res] if res else []
 
-    def send_chat(self, to_bare_jid: str, text: str) -> None:
-        if self._presence_client is None or not self._presence_client.is_connected():
-            self._emit_log("CHAT", "Presence-Client nicht verbunden")
-            return
-        if not text:
-            return
-        self._presence_client.send_message(mto=to_bare_jid, mbody=text, mtype="chat")
-        self._emit_log("CHAT->", f"{to_bare_jid}: {text}")
+    async def search_user_data_by_jabberid(self, search: str) -> list[UserData]:
+        search_type = [UserDataSearchType.SearchByJabberId,]
+        res = await self.rpc_call("ucp.v30.requests.account.searchUserData", search, search_type)
+        return [UserData.model_validate(item) for item in res] if res else []
 
     async def set_do_not_disturb_setting(self, active: bool) -> None:
         await self.rpc_call("ucp.v30.requests.userState.setDoNotDisturbSetting", active)
-
-    def set_chat_presence(self, show: str | None = None, status: str = "", priority: int = 5):
-        if self._presence_client is None or not self._presence_client.is_connected():
-            self._emit_log("PRESENCE", "Presence-Client not connected")
-            return
-        self._presence_client.set_presence(show, status, priority)
 
     async def set_chat_presence_message(self, text: str) -> None:
         await self.rpc_call("ucp.v30.requests.userState.setChatPresenceMessage", text)
@@ -750,6 +720,10 @@ class UciClient(ClientXMPP):
 
     def _on_rpc_iq(self, iq: Iq) -> None:
         if iq["type"] != "set":
+            return
+        # Events nur vom UCI-Dienst der Starface annehmen, nicht von beliebigen XMPP-Teilnehmern
+        if iq["from"].bare != self._server_bare_jid:
+            self._emit_log("ERROR", f"UCI-Event von fremdem Absender verworfen: {iq['from']}")
             return
         query = iq.xml.find(f"{{{RPC_NS}}}query")
         if query is None:
@@ -848,16 +822,17 @@ class UciClient(ClientXMPP):
         ccall = ConferenceCall.model_validate(data)
         self.conference_state_changed.emit(ccall)
 
-    def _handle_user_state(self, data: Any) -> None:
+    def _handle_user_state(self, data: Any, *, itsme: bool = False) -> None:
         ustate = UserState.model_validate(data)
-        self.account_id = str(ustate.accountId)
+        if itsme:
+            self.account_id = ustate.accountId
         if ustate.avatarHash and not self.get_avatar_path(ustate.avatarHash):
             async def _fetch_avatar_then_notify(image_hash: str, ustate: UserState):
                 await self.ensure_avatar(image_hash)
-                self.user_state_changed.emit(ustate)
+                self.user_state_changed.emit(ustate, itsme)
             asyncio.ensure_future(_fetch_avatar_then_notify(ustate.avatarHash, ustate))
         else:
-            self.user_state_changed.emit(ustate)
+            self.user_state_changed.emit(ustate, itsme)
 
     def _handle_phones_changed(self, phones: list[str]) -> None:
         self.phones_changed.emit(phones)

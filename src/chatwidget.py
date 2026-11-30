@@ -5,18 +5,20 @@
 from datetime import datetime
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QIcon, QPixmap
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import QLabel
 
-from avatartoolbutton import AvatarToolButton
+from contactwidgetbase import ContactWidgetBase
+from uci_types import XmppShow, UserState
 
 
-class ChatWidget(QFrame):
+class ChatWidget(ContactWidgetBase):
     def __init__(self, name: str, chatid: str, parent=None):
-        super().__init__(parent)
+        super().__init__(6, (6, 4, 6, 4), parent)
 
         self.setObjectName("ChatWidget")
         self._chatid = chatid
+        self._resource = None
 
         self.setStyleSheet("""
             #ChatWidget {
@@ -35,38 +37,43 @@ class ChatWidget(QFrame):
             }
         """)
 
-        h_layout = QHBoxLayout(self)
-        h_layout.setSpacing(6)
-        h_layout.setContentsMargins(6, 4, 6, 4)
-
-        self.toolButton_avatar = AvatarToolButton()
-        self.toolButton_avatar.setEnabled(False)
         self.toolButton_avatar.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.toolButton_avatar.setIcon(QIcon(":/SF/person2.svg"))
-        h_layout.addWidget(self.toolButton_avatar)
 
-        self.label_name = QLabel(name)
+        self.set_name(name)
         self.label_name.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        h_layout.addWidget(self.label_name)
 
         self.label_letztenachricht = QLabel("")
         self.label_letztenachricht.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         font = self.label_letztenachricht.font()
-        font.setPointSize(font.pointSize() - 2)
+        font.setPointSize(font.pointSize() - 1)
         self.label_letztenachricht.setFont(font)
-        h_layout.addWidget(self.label_letztenachricht)
+        self.label_letztenachricht.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTrailing | Qt.AlignmentFlag.AlignVCenter)
+        self._info_layout.addWidget(self.label_letztenachricht)
 
-        h_layout.setStretch(1, 1)
+        self.label_client = QLabel()
+        self.label_client.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        font = self.label_client.font()
+        font.setPointSize(font.pointSize() - 1)
+        self.label_client.setFont(font)
+        self._info_layout.addWidget(self.label_client)
 
-    def set_meldung(self, meldung: str):
-        self.label_name.setText(meldung)
+    def set_last_timestamp(self, ts: datetime):
+        self.label_letztenachricht.setText(ts.astimezone().strftime('%d.%m.%Y'))
 
-    def set_last_timestamp(self, ts: int):
-        dt = datetime.fromtimestamp(ts)
-        self.label_letztenachricht.setText(dt.strftime('%d.%m.%Y'))
+    def apply_user_state(self, ustate: UserState):
+        self.toolButton_avatar.set_telefony_state(ustate.telephonyState)
+        self.toolButton_avatar.set_chat_state(ustate.chatPresence)
+        self.toolButton_avatar.set_do_not_disturb(ustate.doNotDisturbSetting)
 
-    def setAvatarPixmap(self, bild: QPixmap | None):
-        self.toolButton_avatar.set_avatar_pixmap(bild)
+    def set_presence(self, presence: XmppShow):
+        self.toolButton_avatar.set_chat_state(presence.to_chat_presence())
+
+    def set_resource(self, resource: str):
+        self._resource = resource
+        self.label_client.setText(resource)
 
     def get_chatid(self):
+        if self._resource:
+            return f"{self._chatid}/{self._resource}"
         return self._chatid

@@ -8,7 +8,6 @@ from PySide6 import QtCore, QtGui
 
 
 class LogHighlighter(QtGui.QSyntaxHighlighter):
-    """Färbt Logzeilen der Form '{Zeitstempel} {TAG}: {Nachricht}' ein."""
 
     TAG_COLORS = {
         "ERROR": "#d32f2f",
@@ -18,7 +17,7 @@ class LogHighlighter(QtGui.QSyntaxHighlighter):
         "PHONE": "#f57c00",
         "CACHE": "#757575",
     }
-    # Farben für alle übrigen Tags, Auswahl stabil über CRC32 des Tags
+
     PALETTE = (
         "#0097a7", "#5d4037", "#c2185b", "#00796b",
         "#303f9f", "#afb42b", "#e64a19", "#512da8",

@@ -1,9 +1,9 @@
 hid~=1.0.9
 keyring~=25.7.0
-pydantic~=2.14.1
+pydantic~=2.14.4
 PySide6~=6.12.0
 qasync~=0.28.0
 requests~=2.34.2
 setuptools~=84.2.1
 slixmpp~=1.17.0
-sqlcipher3==0.6.4
+sqlcipher3~=0.6.5

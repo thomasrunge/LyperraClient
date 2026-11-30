@@ -1,5 +1,6 @@
 PROGRAMFILES/
 zeugs/
+hidapi.dll
 
 # Python
 __pycache__/

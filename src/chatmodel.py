@@ -2,8 +2,6 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-import time
-
 from PySide6.QtCore import QEvent, QAbstractListModel, QSize, Qt, QModelIndex, QRect, QRectF
 from PySide6.QtGui import QGuiApplication, QPainter, QColor, QFontMetrics, QPainterPath, QPen, QTextOption
 from PySide6.QtWidgets import QToolTip, QStyledItemDelegate, QStyleOptionViewItem
@@ -34,9 +32,13 @@ class LMessageModel(QAbstractListModel):
         return len(self.messages)
 
     def add_message(self, message: StoredMessage):
-        row = len(self.messages)
+        row = next(
+            (i for i, current in enumerate(self.messages)
+             if (message.timestamp, message.id) < (current.timestamp, current.id)),
+            len(self.messages),
+        )
         self.beginInsertRows(QModelIndex(), row, row)
-        self.messages.append(message)
+        self.messages.insert(row, message)
         self.endInsertRows()
 
 
@@ -56,7 +58,7 @@ class LMessageDelegate(QStyledItemDelegate):
 
     def _bubble_geometry(self, option, index):
         smsg: StoredMessage = index.data(Qt.ItemDataRole.DisplayRole)
-        time_str = time.strftime("%d.%m.%Y %H:%M:%S", time.localtime(smsg.timestamp))
+        time_str = smsg.timestamp.astimezone().strftime("%d.%m.%Y %H:%M:%S")
 
         available_width = option.rect.width() - 2 * self.BUBBLE_MARGIN
         max_bubble_width = int(available_width * self.BUBBLE_MAX_WIDTH_RATIO)
@@ -81,7 +83,7 @@ class LMessageDelegate(QStyledItemDelegate):
         return {
             "text": smsg.text,
             "is_own": smsg.is_own,
-            "display_name": smsg.display_name,
+            "display_name": smsg.display_name or smsg.jid,
             "time_str": time_str,
             "text_width": text_width,
             "text_height": text_height,
