@@ -10,7 +10,7 @@ import requests
 from typing import Any, Callable
 from urllib.parse import urljoin, urlsplit
 
-from PySide6.QtCore import QObject, QUrl, QUrlQuery
+from PySide6.QtCore import QDateTime, QObject, QUrl, QUrlQuery
 from PySide6.QtNetworkAuth import QOAuth2AuthorizationCodeFlow
 from oauthlogin import REDIRECT_URI, EmbeddedReplyHandler, LoginDialog
 
@@ -70,7 +70,7 @@ class RestClient:
         parsed_url = urlsplit(self.base_url)
         self.server_root = f"{parsed_url.scheme}://{parsed_url.netloc}"
         self.verify_ssl: bool = True
-        self.timeout: float = 30.0
+        self.timeout: tuple[float, float] = (5.0, 30.0)
         self.session: requests.Session = requests.Session()
         if user_agent:
             self.session.headers.update({'User-Agent': user_agent})
@@ -104,6 +104,14 @@ class RestClient:
     @property
     def is_logged_in(self) -> bool:
         return bool(self.oauth.token())
+
+    @property
+    def needs_login(self) -> bool:
+        # nach einem längeren Ausfall kann das Access-Token abgelaufen sein
+        if not self.oauth.token() or not self.tags_mapping:
+            return True
+        expiration = self.oauth.expirationAt()
+        return expiration.isValid() and expiration <= QDateTime.currentDateTime().addSecs(30)
 
     @property
     def auth_token(self) -> str | None:

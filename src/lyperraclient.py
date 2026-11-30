@@ -302,6 +302,8 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         self._next_connect_at = 0.0
         self._reconnect_delay = 5.0
         self._session_taken_over = False
+        self._was_ready = False
+        self._connection_dialog: QMessageBox | None = None
         self._takeover_dialog: QMessageBox | None = None
         self._timer = QtCore.QTimer()
         self._timer.timeout.connect(self._on_tick)
@@ -407,12 +409,38 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         self._next_connect_at = time.monotonic() + self._reconnect_delay
         self._reconnect_delay = min(self._reconnect_delay * 2, 300.0)
 
+    def _show_connection_lost_dialog(self) -> None:
+        if not self._was_ready or self._session_taken_over or self._connection_dialog is not None:
+            return
+        box = QMessageBox(
+            QMessageBox.Icon.Warning,
+            "Verbindung getrennt",
+            "Die Verbindung zum Server ist abgebrochen.\nVerbindung wird neu aufgebaut...",
+            QMessageBox.StandardButton.Cancel,
+            self,
+        )
+        box.button(QMessageBox.StandardButton.Cancel).setText("Beenden")
+        box.buttonClicked.connect(lambda _b: self.close())
+        box.finished.connect(lambda _r: setattr(self, "_connection_dialog", None))
+        self._connection_dialog = box
+        box.open()
+
+    def _close_connection_dialog(self) -> None:
+        box, self._connection_dialog = self._connection_dialog, None
+        if box is not None:
+            box.close()
+            box.deleteLater()
+
     def on_disconnected(self, event):
         self._schedule_reconnect()
+        self._show_connection_lost_dialog()
         self.on_log("ENDE", "Connection LOST!!")
 
     def on_ready(self):
         self._connecting = False
+        self._was_ready = True
+        self._close_connection_dialog()
+        self._ensure_rest_login()
         self._reconnect_delay = 5.0
         self._next_connect_at = 0.0
         self.on_log("START", "Ready!")
@@ -441,6 +469,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
 
     def on_error(self, msg: str):
         self._schedule_reconnect()
+        self._show_connection_lost_dialog()
         self.on_log("ERROR", msg)
 
     def on_phones_changed(self, phones: list[str]):
@@ -527,7 +556,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         self.on_log("NEW_CALL_LIST_ENTRY", str(call_list_entry))
         self._on_update_call_list()
 
-    def on_user_state(self, state: UserState, itsme: bool = False):
+    def on_user_state(self, state: UserState):
         pixmap = None
         if state.avatarHash:
             p = self.uci_client.get_avatar_path(state.avatarHash)
@@ -536,7 +565,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
                 if not pixmap.load(str(p)):
                     pixmap = None
                     self.on_log("IMAGE", f"Couldn't fetch avatar image: {p}")
-        if itsme:
+        if self.uci_client.account_id == state.accountId:
             self.toolButton_avatar.set_avatar_pixmap(pixmap)
             self.toolButton_memyselfandi.set_avatar_pixmap(pixmap)
             self.toolButton_memyselfandi.set_telefony_state(state.telephonyState)
@@ -833,8 +862,17 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
                 log=self.on_log,
                 parent=self,
             )
-        if self._rest_login_task is None or self._rest_login_task.done():
-            self._rest_login_task = asyncio.ensure_future(self._start_rest_client(login_id))
+        self._ensure_rest_login()
+
+    def _ensure_rest_login(self) -> None:
+        rest = self.rest_client
+        if rest is None or not self.login_id:
+            return
+        if not rest.needs_login:
+            return
+        if self._rest_login_task is not None and not self._rest_login_task.done():
+            return
+        self._rest_login_task = asyncio.ensure_future(self._start_rest_client(self.login_id))
 
     def _stop_chat_client(self) -> None:
         if self.chat_client is None:
@@ -1484,6 +1522,8 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         self.login_id = cfg.login_id
         self.server = cfg.server
         self.password = cfg.password
+        self._was_ready = False
+        self._close_connection_dialog()
 
         if self.uci_client is not None:
             try:

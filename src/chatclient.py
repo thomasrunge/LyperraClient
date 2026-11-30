@@ -20,6 +20,8 @@ RSM_NS = "http://jabber.org/protocol/rsm"
 KEEPALIVE_INTERVAL = 25
 KEEPALIVE_TIMEOUT = 10
 
+MAX_RECONNECT_WAIT = 15
+
 
 class _ChatSignals(QtCore.QObject):
     connected = QtCore.Signal()
@@ -82,6 +84,8 @@ class ChatClient(ClientXMPP):
 
         self.add_event_handler("session_start", self._on_session_start)
         self.add_event_handler("disconnected", self._on_disconnected)
+        self.add_event_handler("connection_failed", self._on_connection_failed)
+        self.add_event_handler("reconnect_delay", self._on_reconnect_delay)
         self.add_event_handler("message", self._on_xmpp_message)
         self.add_event_handler("presence", self._on_xmpp_presence)
         self.add_event_handler("roster_update", self._on_xmpp_roster_update)
@@ -113,6 +117,19 @@ class ChatClient(ClientXMPP):
             self._emit_log("CARBONS", f"Failed to enable carbons: {ex}")
 
         self._signals.connected.emit()
+
+    def reschedule_connection_attempt(self):
+        future = super().reschedule_connection_attempt()
+        # Die Wartezeit wird erst beim Start des neuen Versuchs gelesen, daher hier kappen
+        self._connect_loop_wait = min(self._connect_loop_wait, MAX_RECONNECT_WAIT)
+        return future
+
+    def _on_connection_failed(self, reason) -> None:
+        self._last_connect_error = reason
+
+    def _on_reconnect_delay(self, seconds) -> None:
+        reason = getattr(self, "_last_connect_error", "🤷")
+        self._emit_log("CONNECT", f"{type(self).__name__}: Verbindung fehlgeschlagen ({reason}), nächster Versuch in {seconds} s")
 
     def _on_disconnected(self, event):
         self._emit_log("CHAT", f"disconnected: {event}")

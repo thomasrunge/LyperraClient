@@ -21,7 +21,6 @@ from slixmpp.stanza import Iq, StreamError
 from slixmpp.xmlstream.handler import Callback
 from slixmpp.xmlstream.matcher import MatchXPath
 
-import uci_types
 import utils
 from uci_types import (Call, CallInfo, CallList, CallListEntry, CallListEntryDirection, CallListEntryResult,
                        ConferenceCall, GroupRestriction, GroupSetting, FunctionKey, FunctionKeyType, Image,
@@ -35,9 +34,11 @@ from uci_types import (Call, CallInfo, CallList, CallListEntry, CallListEntryDir
 RPC_NS = "jabber:iq:rpc"
 UCI_SERVER_USER = "starface.xmpp.uci"
 UCI_SERVER_RESOURCE = "STARFACE"
-# Wie beim Original-Client (HTTP/2-Ping 25 s / 10 s): tote Verbindung nach ~35 s erkennen
+
 KEEPALIVE_INTERVAL = 25.0
 KEEPALIVE_TIMEOUT = 10.0
+
+MAX_RECONNECT_WAIT = 15
 
 class Period(Enum):
     ALL = auto()
@@ -177,7 +178,7 @@ class _UciSignals(QtCore.QObject):
     function_key_state_changed = QtCore.Signal(object)
     call_state_changed = QtCore.Signal(object)
     new_call_entry = QtCore.Signal(object)
-    user_state_changed = QtCore.Signal(object, bool)
+    user_state_changed = QtCore.Signal(object)
     conference_state_changed = QtCore.Signal(object)
     group_settings_changed = QtCore.Signal(object)
     redirect_settings_changed = QtCore.Signal(object)
@@ -257,6 +258,8 @@ class UciClient(ClientXMPP):
         self.add_event_handler("session_start", self._on_session_start)
         self.add_event_handler("disconnected", self._on_disconnected)
         self.add_event_handler("stream_error", self._on_stream_error)
+        self.add_event_handler("connection_failed", self._on_connection_failed)
+        self.add_event_handler("reconnect_delay", self._on_reconnect_delay)
 
         self.register_handler(
             Callback(
@@ -353,6 +356,19 @@ class UciClient(ClientXMPP):
         except Exception as ex:
             self._emit_error(f"{type(ex).__name__}: {ex}")
             await self.disconnect()
+
+    def reschedule_connection_attempt(self):
+        future = super().reschedule_connection_attempt()
+        # Die Wartezeit wird erst beim Start des neuen Versuchs gelesen, daher hier kappen
+        self._connect_loop_wait = min(self._connect_loop_wait, MAX_RECONNECT_WAIT)
+        return future
+
+    def _on_connection_failed(self, reason) -> None:
+        self._last_connect_error = reason
+
+    def _on_reconnect_delay(self, seconds) -> None:
+        reason = getattr(self, "_last_connect_error", "🤷")
+        self._emit_log("CONNECT", f"{type(self).__name__}: Verbindung fehlgeschlagen ({reason}), nächster Versuch in {seconds} s")
 
     def _on_stream_error(self, error: StreamError) -> None:
         self._stream_error_condition = error["condition"]
@@ -832,10 +848,10 @@ class UciClient(ClientXMPP):
         if ustate.avatarHash and not self.get_avatar_path(ustate.avatarHash):
             async def _fetch_avatar_then_notify(image_hash: str, ustate: UserState):
                 await self.ensure_avatar(image_hash)
-                self.user_state_changed.emit(ustate, itsme)
+                self.user_state_changed.emit(ustate)
             asyncio.ensure_future(_fetch_avatar_then_notify(ustate.avatarHash, ustate))
         else:
-            self.user_state_changed.emit(ustate, itsme)
+            self.user_state_changed.emit(ustate)
 
     def _handle_phones_changed(self, phones: list[str]) -> None:
         self.phones_changed.emit(phones)
