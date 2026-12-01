@@ -8,7 +8,6 @@ from PySide6.QtCore import Qt, QLocale, QDateTime
 from uci_types import CallList, CallListEntryDirection
 
 from datetime import datetime
-from pprint import pformat
 
 
 class CallTableModel(QtCore.QAbstractTableModel):
@@ -83,9 +82,9 @@ class CallTableModel(QtCore.QAbstractTableModel):
                 else:
                     return (entry.callDescription, entry.calledNumber)
             elif index.column() == 1:
-                return self.format_datetime_locale(entry.startTime)
+                return self._format_datetime_locale(entry.startTime)
             elif index.column() == 3:
-                return self.format_seconds(entry.duration)
+                return self._format_seconds(entry.duration)
 
         if index.row() >= len(self.calllist.entries):
             return None
@@ -107,12 +106,12 @@ class CallTableModel(QtCore.QAbstractTableModel):
     def columnCount(self, parent=QtCore.QModelIndex()):
         return self.column_count
 
-    def format_seconds(self, total_seconds: int) -> str:
+    def _format_seconds(self, total_seconds: int) -> str:
         hours, remainder = divmod(total_seconds, 3600)
         minutes, seconds = divmod(remainder, 60)
         return f"{hours}h {minutes}m {seconds}s"
 
-    def format_datetime_locale(self, dt: datetime) -> str:
+    def _format_datetime_locale(self, dt: datetime) -> str:
         qdt = QDateTime(dt)
         loc = QLocale.system()
         return loc.toString(qdt, QLocale.FormatType.NarrowFormat)
