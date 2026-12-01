@@ -16,6 +16,12 @@ def format_duration(duration: int) -> str:
         return f"{hours} Std. {minutes:02d} Min. {seconds:02d} Sek."
     return f"{minutes} Min. {seconds:02d} Sek."
 
+def normalisiere_rufnummer(s: str) -> str:
+    s = s.strip()
+    if s.startswith("+"):
+        s = "00" + s[1:]
+    return re.sub(r"[^0-9]", "", s)
+
 def keyring_available() -> bool:
     try:
         return not isinstance(keyring.get_keyring(), keyring.backends.fail.Keyring)

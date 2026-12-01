@@ -239,6 +239,7 @@ class CallManager:
         self.log.emit("CONFERENCE", f"{ccall}")
 
     def call_number(self, number: str):
+        number = utils.normalisiere_rufnummer(number)
         self.log.emit("CALL", f"START CALL number={number}")
 
         asyncio.ensure_future(
