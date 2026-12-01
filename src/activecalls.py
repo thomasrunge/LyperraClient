@@ -341,7 +341,6 @@ class CallManager:
         w.toggle_mute()  # betätigt die eigene Mikrofon-Taste, das löst das Stummschalten aus
 
     def _get_sipcall(self, call_id: str) -> SipCall | None:
-        """SIP-Call zur UCI-Call-ID, oder None, wenn es keinen gibt oder der SIP-Client nicht läuft."""
         sip_call_id = self._uci_to_sipcallid.get(call_id)
         s_id = self._sip_to_sipcallid.get(sip_call_id) if sip_call_id is not None else None
         if s_id is None or SipClient._instance is None:
@@ -683,12 +682,12 @@ class ConferenceParticipantWidget(QWidget):
                  is_self: bool = False,
                  ):
         super().__init__(parent)
-        self.ccall = ccall
+        self.ccall = ConferenceCall()
         self.is_self = is_self
-        self._setup_ui()
-        self.update_conference_data(self.ccall)
+        self._setup_ui(ccall.admin)
+        self.update_conference_data(ccall)
 
-    def _setup_ui(self):
+    def _setup_ui(self, is_admin: bool):
         self.horizontalLayout = QHBoxLayout()
 
         self.toolButton_anrufer = AvatarToolButton()
@@ -714,7 +713,7 @@ class ConferenceParticipantWidget(QWidget):
         button_layout.setContentsMargins(0, 0, 0, 0)
         button_layout.setSpacing(6)
 
-        if self.ccall.admin:
+        if is_admin:
             self.label_admin = QLabel()
             self.label_admin.setPixmap(QPixmap(u":/SF/crown.svg").scaled(25, 25))
             button_layout.addWidget(self.label_admin, alignment=Qt.AlignmentFlag.AlignBottom)
@@ -752,7 +751,7 @@ class ConferenceParticipantWidget(QWidget):
         self.toolButton_want_to_talk.clicked.connect(self._on_want_to_talk_clicked)
         button_layout.addWidget(self.toolButton_want_to_talk, alignment=Qt.AlignmentFlag.AlignBottom)
 
-        if self.is_self and self.ccall.admin:
+        if self.is_self and is_admin:
             self.line_2 = QFrame()
             self.line_2.setFrameShape(QFrame.Shape.VLine)
             self.line_2.setFrameShadow(QFrame.Shadow.Sunken)
@@ -774,14 +773,14 @@ class ConferenceParticipantWidget(QWidget):
             self.toolButton_mic_conf.clicked.connect(self._on_mute_conf_clicked)
             button_layout.addWidget(self.toolButton_mic_conf, alignment=Qt.AlignmentFlag.AlignBottom)
 
-        if self.is_self or self.ccall.admin:
+        if self.is_self or is_admin:
             self.toolButton_hangup = QToolButton()
             self.toolButton_hangup.setIcon(QIcon(u":/SF/call_end.svg"))
             self.toolButton_hangup.setIconSize(QSize(36, 36))
             self.toolButton_hangup.clicked.connect(self._on_participant_hangup_clicked)
             button_layout.addWidget(self.toolButton_hangup, alignment=Qt.AlignmentFlag.AlignBottom)
 
-        if self.is_self and self.ccall.admin:
+        if self.is_self and is_admin:
             self.toolButton_end_conference = QToolButton()
             self.toolButton_end_conference.setIcon(QIcon(u":/SF/adaptive_audio_mic_off.svg"))
             self.toolButton_end_conference.setIconSize(QSize(48, 48))
