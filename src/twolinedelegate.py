@@ -44,6 +44,18 @@ class TwoLineDelegate(QStyledItemDelegate):
         else:
             color = opt.palette.color(QPalette.ColorRole.Text)
 
+        painter.setPen(color)
+
+        if line1.strip() in ("", "---"):
+            # no first line: draw the second line in the original font size, vertically centered
+            if line2:
+                fm = QFontMetrics(font1)
+                painter.setFont(font1)
+                elided = fm.elidedText(line2, Qt.TextElideMode.ElideRight, rect.width())
+                painter.drawText(rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, elided)
+            painter.restore()
+            return
+
         fm1 = QFontMetrics(font1)
         fm2 = QFontMetrics(font2)
         h1 = fm1.height()
