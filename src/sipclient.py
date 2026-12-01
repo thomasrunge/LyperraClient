@@ -15,6 +15,7 @@ class _SipSignals(QtCore.QObject):
     call_state_changed = QtCore.Signal(object, str)
     call_media_state_changed = QtCore.Signal(object, bool)
     call_hold_changed = QtCore.Signal(object, bool)
+    call_muted_changed = QtCore.Signal(object, bool)
     log = QtCore.Signal(str, str)
 
 
@@ -114,6 +115,7 @@ class SipCall(pj.Call):
                     else:
                         cap.startTransmit(am)
                     self.muted = muted
+                    self.signals.call_muted_changed.emit(self, muted)
                 except pj.Error as ex:
                     self.signals.log.emit("SIP", f"mute failed: {ex}")
 
@@ -313,6 +315,7 @@ class SipClient(QtCore.QObject):
         self.call_state_changed = self.signals.call_state_changed
         self.call_media_state_changed = self.signals.call_media_state_changed
         self.call_hold_changed = self.signals.call_hold_changed
+        self.call_muted_changed = self.signals.call_muted_changed
         self.log = self.signals.log
 
         self.ep: pj.Endpoint | None = None
