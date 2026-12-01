@@ -986,6 +986,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
             return
         number = self.lineEdit_anruf.text()
         self.on_log("DIRECTCALL", f"anruf_starten: {number}")
+        self.lineEdit_anruf.clear()
         if number:
             self.activecallmanager.call_number(number)
 
