@@ -47,6 +47,7 @@ TEXTE = {
 class _CallManagerSignals(QObject):
     neuer_anruf = Signal(str)
     mute_changed = Signal(bool)
+    record_requested = Signal(object, bool)  # SipCall, on/off
     log = Signal(str, str)
 
 
@@ -92,6 +93,7 @@ class CallManager:
         self.log = self.signals.log
         self.neuer_anruf = self.signals.neuer_anruf
         self.mute_changed = self.signals.mute_changed
+        self.record_requested = self.signals.record_requested
 
         self._scrollArea_aktive_telefonate.item_selected.connect(self._on_call_selected)
 
@@ -132,6 +134,7 @@ class CallManager:
             widget.conference_listening_requested.connect(self._conference_listen)
             widget.conference_mute_requested.connect(self._conference_mute)
             widget.conference_hangup_requested.connect(self._conference_hangup)
+            widget.record_requested.connect(self._on_record_requested)
             widget.log.connect(self.log)
             self._scrollArea_aktive_telefonate.add_widget(call.id, widget)
             self.neuer_anruf.emit(call.callerName if call.callerName else call.calledNumber)
@@ -479,6 +482,14 @@ class CallManager:
             await UciClient.instance().hangup_conference(room_id)
         asyncio.ensure_future(_hangup_conference())
 
+    def _on_record_requested(self, call_id: str, checked: bool = False):
+        self.log.emit("CALL", f"Recording call {call_id} {"START" if checked else "STOP"}")
+        sipcall = self._get_sipcall(call_id)
+        if sipcall is None:
+            self.log.emit("CALL", f"Recording not possible for call_id={call_id}")
+            return
+        self.record_requested.emit(sipcall, checked)
+
     def _on_call_selected(self, call_id: str, w: "CallFrameWidget"):
         self.log.emit("CALL", f"SWITCH call_id={call_id}")
         sipcall = self._get_sipcall(call_id)
@@ -549,6 +560,7 @@ class CallWidget(QWidget):
     answer_requested = Signal()
     mute_requested = Signal(bool)
     dialpad_clicked = Signal(str)
+    record_requested = Signal(bool)
     log = Signal(str, str)
 
     def __init__(self, data: Call, parent: QWidget | None = None):
@@ -589,6 +601,16 @@ class CallWidget(QWidget):
         self.toolButton_mic.setCheckable(True)
         self.toolButton_mic.toggled.connect(self._on_mute_clicked)
 
+        self.toolButton_record = QToolButton()
+        icon_record = QIcon()
+        icon_record.addFile(":/SF/record_start.svg", state=QIcon.State.On)
+        icon_record.addFile(":/SF/stop_circle.svg", state=QIcon.State.Off)
+        self.toolButton_record.setIcon(icon_record)
+        self.toolButton_record.setIconSize(QSize(25, 25))
+        self.toolButton_record.setCheckable(True)
+        self.toolButton_record.setChecked(False)
+        self.toolButton_record.clicked.connect(self._on_record_clicked)
+
         self.toolButton_hangup = QToolButton()
         self.toolButton_hangup.setIcon(QIcon(u":/SF/call_end.svg"))
         self.toolButton_hangup.setIconSize(QSize(48, 48))
@@ -605,6 +627,7 @@ class CallWidget(QWidget):
 
         button_layout.addWidget(self.toolButton_keyboard, alignment=Qt.AlignmentFlag.AlignBottom)
         button_layout.addWidget(self.toolButton_mic, alignment=Qt.AlignmentFlag.AlignBottom)
+        button_layout.addWidget(self.toolButton_record, alignment=Qt.AlignmentFlag.AlignBottom)
         button_layout.addWidget(self.toolButton_hangup, alignment=Qt.AlignmentFlag.AlignBottom)
         button_layout.addWidget(self.toolButton_answer, alignment=Qt.AlignmentFlag.AlignBottom)
 
@@ -650,6 +673,10 @@ class CallWidget(QWidget):
         self.ldialpad.move(pos)
         self.ldialpad.show()
 
+    def _on_record_clicked(self, checked: bool = False):
+        self.log.emit("CALLWIDGET", f"RECORD: {checked}")
+        self.record_requested.emit(checked)
+
     def _on_mute_clicked(self, checked: bool):
         self.log.emit("CALLWIDGET", f"MUTE: {checked}")
         self.mute_requested.emit(checked)
@@ -675,6 +702,8 @@ class ConferenceParticipantWidget(QWidget):
     conference_listening_clicked = Signal(bool)
     conference_mute_clicked = Signal(bool)
     conference_hangup_clicked = Signal()
+    record_requested = Signal(bool)
+
     log = Signal(str, str)
 
     def __init__(self,
@@ -718,6 +747,16 @@ class ConferenceParticipantWidget(QWidget):
             self.label_admin = QLabel()
             self.label_admin.setPixmap(QPixmap(u":/SF/crown.svg").scaled(25, 25))
             button_layout.addWidget(self.label_admin, alignment=Qt.AlignmentFlag.AlignBottom)
+
+        self.toolButton_record = QToolButton()
+        icon_record = QIcon()
+        icon_record.addFile(":/SF/record_start.svg", state=QIcon.State.On)
+        icon_record.addFile(":/SF/stop_circle.svg", state=QIcon.State.Off)
+        self.toolButton_record.setIcon(icon_record)
+        self.toolButton_record.setIconSize(QSize(25, 25))
+        self.toolButton_record.setCheckable(True)
+        self.toolButton_record.setChecked(False)
+        self.toolButton_record.clicked.connect(self._on_record_requested)
 
         icon_hearing = QIcon()
         icon_hearing.addFile(":/SF/hearing.svg", state=QIcon.State.On)
@@ -828,6 +867,9 @@ class ConferenceParticipantWidget(QWidget):
             self.toolButton_want_to_talk.setVisible(self.ccall.muted)
             self.toolButton_want_to_talk.setChecked(self.ccall.wantToSpeak != 0)
 
+    def _on_record_requested(self, checked: bool = False):
+        self.record_requested.emit(checked)
+
     def _on_listening_clicked(self):
         self.listening_clicked.emit(self.ccall.id, self.toolButton_listening.isChecked())
 
@@ -864,6 +906,7 @@ class CallFrameWidget(QWidget):
     conference_listening_requested = Signal(str, bool)
     conference_mute_requested = Signal(str, str, bool)
     conference_hangup_requested = Signal(str)
+    record_requested = Signal(str, bool)
     log = Signal(str, str)
 
     def __init__(self, call: Call, parent: QWidget | None = None):
@@ -874,8 +917,6 @@ class CallFrameWidget(QWidget):
         self.is_conference = False
         self.me: CallWidget | None = None
         self.participants: dict[str, ConferenceParticipantWidget] = {}
-
-        self.log.emit("ACTIVECALL", f"NEW_CALLFRAME, my account_id={self.account_id}")
 
         self._setup_ui()
         self.update_call_data(call)
@@ -962,6 +1003,10 @@ class CallFrameWidget(QWidget):
                     self.teilnehmer_layout.removeWidget(self.me)
                     self.me.answer_requested.disconnect()
                     self.me.hangup_requested.disconnect()
+                    self.me.mute_requested.disconnect()
+                    self.me.dialpad_clicked.disconnect()
+                    self.me.record_requested.disconnect()
+                    self.me.log.disconnect()
                     self.me.deleteLater()
                     self.me = None
 
@@ -990,6 +1035,7 @@ class CallFrameWidget(QWidget):
                 self.me.hangup_requested.connect(self._on_hangup_requested)
                 self.me.mute_requested.connect(self._on_mute_requested)
                 self.me.dialpad_clicked.connect(self._on_dialpad_clicked)
+                self.me.record_requested.connect(self._on_record_requested)
                 self.me.log.connect(self.log)
                 self.teilnehmer_layout.addWidget(self.me)
 
@@ -1028,13 +1074,14 @@ class CallFrameWidget(QWidget):
         w.conference_listening_clicked.connect(self._on_conference_listening_clicked)
         w.conference_mute_clicked.connect(self._on_conference_mute_clicked)
         w.conference_hangup_clicked.connect(self._on_conference_hangup_clicked)
+        w.record_requested.connect(self._on_record_requested)
         w.log.connect(self.log)
         self.participants[ccall.id] = w
-        if ccall.accountId == self.account_id:  # put me on top
+        if itsme:  # put me on top
             self.teilnehmer_layout.insertWidget(0, w)
         else:
             self.teilnehmer_layout.addWidget(w)
-        self.log.emit("ACTIVECALLWIDGET", f"new conference participant: {ccall.id} - {ccall.name}{' (ADMIN)' if ccall.admin else ''}{' (ME!)' if ccall.accountId == self.account_id else ''}")
+        self.log.emit("ACTIVECALLWIDGET", f"new conference participant, account={ccall.accountId}, ccall_id={ccall.id}, name={ccall.name}{' (ADMIN)' if ccall.admin else ''}{' (ME!)' if itsme else ''}")
 
     def _update_dauer_label(self):
         elapsed = self._start_time.secsTo(QDateTime.currentDateTime())
@@ -1053,8 +1100,12 @@ class CallFrameWidget(QWidget):
         self.mute_requested.emit(self.call_id, checked)
 
     def _on_dialpad_clicked(self, s: str):
-        self.log.emit("ACTIVECALLWIDGET", f"DIALPAD CLICKED: {s}")
+        self.log.emit("ACTIVECALLWIDGET", f"dialpad requested: {s}")
         self.dialpad_clicked.emit(self.call_id, s)
+
+    def _on_record_requested(self, checked: bool):
+        self.log.emit("ACTIVECALLWIDGET", f"record toggled: {self.call_id} - {checked}")
+        self.record_requested.emit(self.call_id, checked)
 
     def _on_participant_listening_clicked(self, participant_id: str, listening: bool):
         self.log.emit("ACTIVECALLWIDGET", f"participant listening toggled: {self.call_id}")

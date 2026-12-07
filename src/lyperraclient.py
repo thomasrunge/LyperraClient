@@ -26,6 +26,7 @@ from idlewatcher import IdleWatcher
 from uciclient import UciClient, CallPresets, Period
 from chatclient import ChatClient
 from sipclient import SipClient, SipCall
+from callrecorder import CallRecordingManager
 from tones import ToneManager, ToneType
 from logindialog import LoginDialog
 from loghighlighter import LogHighlighter
@@ -253,6 +254,12 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         self.sip_client.log.connect(self.on_log)
         self.sip_client.incoming_call.connect(lambda: self._on_headset_set_ringing(True))
         self.sip_client.call_state_changed.connect(self._on_headset_call_state)
+        self.call_recorder = CallRecordingManager(
+            self.sip_client,
+            Path.cwd() / "recordings",
+            parent=self,
+        )
+        self.call_recorder.log.connect(self.on_log)
         self._audio_combo_signals_connected = False
 
         self.label_battery_headset.setVisible(False)
@@ -922,6 +929,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
             self.activecallmanager.log.connect(self.on_log)
             self.activecallmanager.neuer_anruf.connect(self.toolButton_aktive_telefonate.startBlink)
             self.activecallmanager.mute_changed.connect(self._on_call_mute_changed)
+            self.activecallmanager.record_requested.connect(self._on_recording_requested)
 
     async def _make_function_key(self, key: FunctionKey) -> FunctionKeyWidget:
         fw = FunctionKeyWidget(key)
@@ -941,6 +949,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         if self.uci_client is not None:
             self.uci_client.stop()
         if self.sip_client is not None and self.sip_client.is_active():
+            self.call_recorder.stop_all()
             self.sip_client.stop()
 
         dialog = QMessageBox(
@@ -1422,6 +1431,10 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         self.on_log("HEADSET", f"Mute-Zustand geändert -> {muted}")
         self.headset.set_muted(muted)
 
+    def _on_recording_requested(self, sipcall: SipCall, recording_wanted: bool):
+        self.on_log("RECORDING", f"Recording {"START" if recording_wanted else "STOP"} on SIP call {sipcall.getId()}")
+        self.call_recorder.set_call_recording(sipcall, recording_wanted)
+
     def _on_headset_call_state(self, call: SipCall, call_state: str):
         self.on_log("HEADSET", f"new call state: {call_state}")
         if call_state in ("CONFIRMED", "CONNECTED"):
@@ -1555,6 +1568,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
 
         use_softphone = self.checkBox_softphone_verwenden.isChecked()
         if self.sip_client.is_active() and not use_softphone:
+            self.call_recorder.stop_all()
             self.sip_client.stop()
             self.on_log("SIP", "STOPPED")
         if self.uci_client and self.uci_client.is_connected() and not self.sip_client.is_active() and use_softphone:
@@ -1636,6 +1650,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
                 self.settings.refresh_token = ""
 
         if self.sip_client:
+            self.call_recorder.stop_all()
             self.sip_client.stop()
             self.sip_client = None
 
