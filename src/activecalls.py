@@ -748,15 +748,17 @@ class ConferenceParticipantWidget(QWidget):
             self.label_admin.setPixmap(QPixmap(u":/SF/crown.svg").scaled(25, 25))
             button_layout.addWidget(self.label_admin, alignment=Qt.AlignmentFlag.AlignBottom)
 
-        self.toolButton_record = QToolButton()
-        icon_record = QIcon()
-        icon_record.addFile(":/SF/record_start.svg", state=QIcon.State.On)
-        icon_record.addFile(":/SF/stop_circle.svg", state=QIcon.State.Off)
-        self.toolButton_record.setIcon(icon_record)
-        self.toolButton_record.setIconSize(QSize(25, 25))
-        self.toolButton_record.setCheckable(True)
-        self.toolButton_record.setChecked(False)
-        self.toolButton_record.clicked.connect(self._on_record_requested)
+        if self.is_self:
+            self.toolButton_record = QToolButton()
+            icon_record = QIcon()
+            icon_record.addFile(":/SF/record_start.svg", state=QIcon.State.On)
+            icon_record.addFile(":/SF/stop_circle.svg", state=QIcon.State.Off)
+            self.toolButton_record.setIcon(icon_record)
+            self.toolButton_record.setIconSize(QSize(25, 25))
+            self.toolButton_record.setCheckable(True)
+            self.toolButton_record.setChecked(False)
+            self.toolButton_record.clicked.connect(self._on_record_requested)
+            button_layout.addWidget(self.toolButton_record, alignment=Qt.AlignmentFlag.AlignBottom)
 
         icon_hearing = QIcon()
         icon_hearing.addFile(":/SF/hearing.svg", state=QIcon.State.On)
@@ -915,6 +917,7 @@ class CallFrameWidget(QWidget):
         self.room_id = None
         self.account_id = UciClient.instance().account_id
         self.is_conference = False
+        self.is_recording = False
         self.me: CallWidget | None = None
         self.participants: dict[str, ConferenceParticipantWidget] = {}
 
@@ -1079,6 +1082,7 @@ class CallFrameWidget(QWidget):
         self.participants[ccall.id] = w
         if itsme:  # put me on top
             self.teilnehmer_layout.insertWidget(0, w)
+            w.toolButton_record.setChecked(self.is_recording)
         else:
             self.teilnehmer_layout.addWidget(w)
         self.log.emit("ACTIVECALLWIDGET", f"new conference participant, account={ccall.accountId}, ccall_id={ccall.id}, name={ccall.name}{' (ADMIN)' if ccall.admin else ''}{' (ME!)' if itsme else ''}")
@@ -1105,6 +1109,7 @@ class CallFrameWidget(QWidget):
 
     def _on_record_requested(self, checked: bool):
         self.log.emit("ACTIVECALLWIDGET", f"record toggled: {self.call_id} - {checked}")
+        self.is_recording = checked
         self.record_requested.emit(self.call_id, checked)
 
     def _on_participant_listening_clicked(self, participant_id: str, listening: bool):
