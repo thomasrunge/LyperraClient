@@ -400,8 +400,7 @@ class LyperraClient(QtWidgets.QMainWindow, MainUI.Ui_LyperraClient):
         capture_index = self.comboBox_audio_in.currentData()
         output_index = self.comboBox_audio_out.currentData()
         ring_index = self.comboBox_audio_ring.currentData()
-        if capture_index is not None:
-            self.sip_client.set_audio_devices(capture_index=capture_index)
+        self.sip_client.set_audio_devices(capture_index=capture_index, playback_index=output_index)
         if self.activecallmanager:
             if output_index is not None:
                 self.activecallmanager.set_audio_dev_out(output_index)
