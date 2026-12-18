@@ -226,7 +226,7 @@ class CallRecorder:
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.local_path = directory / f"{basename}_local.wav"
         self.remote_path = directory / f"{basename}_remote.wav"
-        self.stereo_path = directory / f"{basename}_stereo.wav"
+        self.stereo_path = directory / f"{basename}.wav"
         self._silence = _SilenceSource(directory)
         self._local = _Track(self.local_path, self._silence)
         self._remote = _Track(self.remote_path, self._silence)
