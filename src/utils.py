@@ -4,6 +4,8 @@
 
 import getpass
 import keyring
+import phonenumbers
+from phonenumbers import geocoder
 import platform
 import re
 
@@ -15,6 +17,35 @@ def format_duration(duration: int) -> str:
     if hours > 0:
         return f"{hours} Std. {minutes:02d} Min. {seconds:02d} Sek."
     return f"{minutes} Min. {seconds:02d} Sek."
+
+
+def format_rufnummer(sf_number: str | None) -> str:
+    if not sf_number:
+        return "(Nummer unterdrückt)"
+
+    try:
+        number = phonenumbers.parse(sf_number, "DE")
+        location = geocoder.description_for_number(number, "de")
+        if sf_number.startswith("0049") or False == sf_number.startswith("0"):
+            number = str(
+                phonenumbers.format_number(
+                    number,
+                    phonenumbers.PhoneNumberFormat.NATIONAL
+                )
+            )
+        else:
+            number = str(
+                phonenumbers.format_number(
+                    number,
+                    phonenumbers.PhoneNumberFormat.INTERNATIONAL
+                )
+            )
+        if location:
+            return f"{number} ({location})"
+        return number
+    except:
+        return sf_number
+
 
 def normalisiere_rufnummer(s: str) -> str:
     s = s.strip()

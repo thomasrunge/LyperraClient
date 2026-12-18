@@ -8,12 +8,9 @@ from PySide6.QtCore import Signal, QSize, QTimer, QDateTime
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QToolButton
 
-import phonenumbers
-from phonenumbers import geocoder
-
 from contactwidgetbase import ContactWidgetBase
 from uciclient import UciClient
-from utils import format_duration
+from utils import format_duration, format_rufnummer
 from uci_types import FunctionKey, FunctionKeyType, FunctionKeyState
 
 
@@ -131,11 +128,7 @@ class FunctionKeyWidget(ContactWidgetBase):
                         duration = max(call_info.duration for call_info in call_info_list)
                     if len(call_info_list) == 1:
                         call_info = call_info_list[0]
-                        if call_info.number:
-                            pn = phonenumbers.parse(call_info.number, "DE")
-                            info1 = f"{call_info.number} ({geocoder.description_for_number(pn, 'de')})"
-                        else:
-                            info1 = "(Nummer unterdrückt)"
+                        info1 = format_rufnummer(call_info.number)
                         info2 = call_info.description
                         duration = call_info.duration
                     self.set_meldung(info1, info2)

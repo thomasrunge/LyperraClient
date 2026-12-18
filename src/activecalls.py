@@ -637,8 +637,9 @@ class CallWidget(QWidget):
         self.setLayout(self.horizontalLayout)
 
     def update_call_data(self, call: Call):
-        self.label_anrufername.setText(call.callerName if call.callerName else "Unbekannt")
-        self.label_anrufernummer.setText(call.callerNumber if call.callerNumber else "Unbekannt")
+        self.label_anrufername.setText(call.callerName if call.callerName else "(Unbekannt)")
+        self.label_anrufernummer.setText(utils.format_rufnummer(call.callerNumber))
+
         extra: list[str] = []
         if call.calledName:
             extra.append(f"→ {call.calledName} ({call.calledNumber})")

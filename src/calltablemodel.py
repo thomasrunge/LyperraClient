@@ -2,14 +2,13 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+from datetime import datetime
+
 from PySide6 import QtCore, QtGui
 from PySide6.QtCore import Qt, QLocale, QDateTime
 
 from uci_types import CallList, CallListEntryDirection
-
-from datetime import datetime
-import phonenumbers
-from phonenumbers import geocoder
+import utils
 
 
 class CallTableModel(QtCore.QAbstractTableModel):
@@ -80,9 +79,10 @@ class CallTableModel(QtCore.QAbstractTableModel):
             entry = self.calllist.entries[index.row()]
             if index.column() == 0:
                 if entry.direction == CallListEntryDirection.INBOUND:
-                    return (entry.callDescription, entry.callerNumber)
+                    number = entry.callerNumber
                 else:
-                    return (entry.callDescription, entry.calledNumber)
+                    number = entry.calledNumber
+                return (entry.callDescription, utils.format_rufnummer(number))
             elif index.column() == 1:
                 return self._format_datetime_locale(entry.startTime)
             elif index.column() == 3:
@@ -90,16 +90,6 @@ class CallTableModel(QtCore.QAbstractTableModel):
 
         if index.row() >= len(self.calllist.entries):
             return None
-
-        if role == Qt.ItemDataRole.ToolTipRole:
-            if index.column() == 0:
-                entry = self.calllist.entries[index.row()]
-                if entry.direction == CallListEntryDirection.INBOUND:
-                    number = entry.callerNumber
-                else:
-                    number = entry.calledNumber
-                pn = phonenumbers.parse(number, "DE")
-                return geocoder.description_for_number(pn, "de")
 
         if role == Qt.ItemDataRole.DecorationRole:
             if index.column() == 2:
